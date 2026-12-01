@@ -29,8 +29,7 @@ fullscreen keybinding overrides, and the `ask_user_question` cancellation hook.
 The non-capturing autocomplete detail overlay and renderer-switch compatibility
 live in `src/autocomplete-details.ts`, history and Home/End cursor handling in
 `src/editor-navigation.ts`, built-in footer styling in `src/footer-colors.ts`,
-clipboard markers and path overlays in `src/image-preview.ts`,
-the scrolled-up jump-to-bottom button in `src/jump-to-bottom.ts`, history
+clipboard markers and path overlays in `src/image-preview.ts`, history
 filtering in `src/history-guard.ts`, ordering in `src/history.ts`, submit
 interception in `src/recorder.ts`, and the private append-only JSONL store in
 `src/store.ts`. Deferred automatic updates live in `src/auto-update/`; the root
@@ -53,9 +52,6 @@ helper must ship beside the registrar. Update semantics are in `UPDATES.md`.
   the active slash segment. Strictly filter model names by every query term,
   sort every displayed result descending, and make Enter or Tab submit model
   arguments without changing other Tab behavior.
-- Render the jump-to-bottom button as an editor row, never an overlay: a
-  visible overlay disables Pi's scrollbar dragging. Install it only for a
-  viewport renderer, and consume only mouse events on the button's own cells.
 - Keep fullscreen Home, End, PageUp, and PageDown assigned to the editor; use
   their Ctrl+Shift variants for transcript navigation and preserve unrelated
   user keybindings. Bind Alt+Enter to prompt newlines, removing it from

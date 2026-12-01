@@ -76,6 +76,11 @@ working directory, Node arguments, Pi options, environment, and the selected
 persisted session are preserved. A PID-scoped one-shot marker prevents an
 update/restart loop and is removed before descendants inherit it.
 
+One variable does not survive: Pi removes the terminal's `OSC7577_TOKEN` when
+it starts. In a terminal that supports program resume, a Pi restarted this way
+reports no resume command, so the terminal cannot bring that session back
+after it restarts itself. Quit and start Pi again to restore that.
+
 Pi has no public restart API. This implementation relies on Pi 0.86's graceful
 quit ending in `process.exit(0)` and Node's experimental `process.execve`.
 The restart executable is checked against the installed version before quitting.
@@ -84,7 +89,8 @@ Automatic restart is deferred, with a warning, when:
 
 - You type during updates, have an editor draft, or have active/queued work.
 - The launch includes a prompt, `@file`, `--resume`, `--fork`, `--session-id`,
-  unknown extension flags, or invalid arguments.
+  unknown extension flags, or invalid arguments. Pi's own `--agent-dir` is
+  safe: the restarted Pi keeps the same profile.
 - A selected session cannot be verified on disk, or the updated executable
   fails its version probe.
 

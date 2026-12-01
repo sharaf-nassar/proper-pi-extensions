@@ -26,7 +26,7 @@ Separate outgoing and replacement extension instances prove that no stale API is
 
 ## Sticky defaults fixture
 
-A Pi 1.5.2 host fixture creates a real `AgentSession`, `SettingsManager`, `ModelRuntime`, resource loader, and extension lifecycle around the compatibility adapter.
+A Pi 1.7.0 host fixture creates a real `AgentSession`, `SettingsManager`, `ModelRuntime`, resource loader, and extension lifecycle around the compatibility adapter.
 
 It proves an explicit thinking choice updates the live settings cache and the next model-switch resolver reads it; an automatic switch to a non-reasoning model clamps the session to `off` without redefining the global preference; an explicit `off` persists even when Pi emits no event; a per-model level remains model-local; and selecting `llm-router/auto` persists neither its model identity nor its forced `off`. It also exercises `session_start` activation and `session_shutdown` restoration. A focused config case proves `"stickyDefaults": false` remains independent of sibling proper-base choices.
 
@@ -158,15 +158,9 @@ The fixture builds Pi's document/dock shape under a layout root, installs the wr
 
 ## Base keybinding fixture
 
-A session integration fixture applies the real Pi 1.5.2 `KeybindingsManager` to the installed editor factory.
+A session integration fixture applies the real Pi 1.7.0 `KeybindingsManager` to the installed editor factory.
 
 It verifies Ctrl+V and Ctrl+Shift+V both match Pi's clipboard paste action without removing an existing Alt+V alias. Alt+Enter matches prompt newline and no longer matches follow-up queueing, a user's own newline alias survives beside it, and proper-base adds no Shift+Enter of its own; under a user override that chord stops matching, while Pi's untouched defaults keep both Shift+Enter and Ctrl+J. Fullscreen transcript actions claim Ctrl+Shift+Home, Ctrl+Shift+End, Ctrl+Shift+PageUp, and Ctrl+Shift+PageDown instead of unmodified or Shift-only keys; the editor retains its native unmodified bindings; and modern modifier sequences match the intended actions. Navigation fixtures verify a recalled prompt ends at line 0, column 0; Home first reaches a soft-wrapped visible-row start and then the full prompt start, including across a hard newline; and End reaches the logical-line end and then the full prompt end. Reload cases prove native reload reapplies current bindings without losing unrelated user values, fresh code takes over the reload wrapper, a stale disposer cannot remove it, and shutdown restores the exact prior reload method and user bindings.
-
-## Wheel scroll fixture
-
-Pure resolution and install cases pin the wheel step's default, override grammar, and fail-open renderer guard.
-
-Resolution returns 3 for an absent, empty, non-numeric, zero, or negative `PROPER_WHEEL_SCROLL_LINES` and the parsed value for a positive integer. Installation patches only an object already carrying a numeric `wheelScrollLines`, floors fractional input, and leaves a shape without the field untouched. A takeover case proves a newer controller wins, its predecessor's stale disposer is inert, and the owner restores Pi's original value.
 
 ## Overlay scroll fixture
 
@@ -198,11 +192,11 @@ A fake fullscreen renderer with a consuming viewport listener verifies typing di
 
 Classifier cases accept printable characters, non-ASCII graphemes, multi-character bursts, Enter, Backspace, bare escape, encoded keys, and a bracketed paste whose body resembles a release encoding, and reject empty input, cell-size reports, and key-release encodings. A keystroke with an active selection resets every selection field, stops auto-scroll, requests one render, and leaves the input unconsumed; without a selection nothing re-renders. Mouse gestures and viewport keys consumed by the renderer's earlier listener, terminal reports, and an in-progress drag all keep the selection. A keystroke the caller's preserved-input predicate matches — the copy action key in the installed wiring — keeps the selection without rendering while other keystrokes still dismiss. A shape without the selection surface installs nothing, reinstallation takes over with one live listener, the replaced install's stale disposer is a no-op, and the owning disposer removes the listener.
 
-## Jump-to-bottom fixture
+## Submission follow fixture
 
-A fake alternate-screen TUI verifies the button's visibility rule, geometry, and mouse priority.
+An editor-factory fixture proves a submitted prompt returns the fullscreen transcript to its newest output.
 
-One case proves the extra row appears only while the viewport is scrolled away from output, spans the full width, shrinks to a bare arrow on a narrow terminal, and disappears when even the arrow cannot fit. A second case initializes the extension's editor factory and proves an interactive submission calls the native bottom-scroll method once, while extension-origin input does not. A third case registers a renderer-style consuming listener first, then verifies the installed listener still receives a press on the button's computed row, scrolls to the end once, swallows the matching release, leaves a press on the prompt row to the renderer, and stops responding after disposal.
+It initializes the extension's editor factory against a fake renderer and proves an interactive submission calls the native bottom-scroll method once, while extension-origin input does not.
 
 ## Prompt jump fixture
 
@@ -272,7 +266,7 @@ Cases prove a bare `/fast` submission is the only session toggle text; session F
 
 Context-window fixtures verify `/tokens` parsing, mode precedence, per-backend maxima, notices, and a real `AgentSession`.
 
-Argument cases accept `max` or `default` with an optional trailing `global` and reject everything else. Completion cases list the scopes after a completed mode with the session scope first, and an editor fixture proves Tab on a mode appends the space and opens the scope menu, a typed space after a mode opens it, Tab on the session scope completes without reopening, and other commands, texts, and an already open menu are left alone. A fake session and registry prove no choice keeps the registry model; a session `max` installs a 922,000-token copy without mutating the registry object; global `max` applies when the session defers through a `null` entry, a session `default` restores the registry object, and a simulated registry refresh is corrected on the next apply. The write guard windows each assigned eligible model immediately, passes ineligible and `default` models through untouched, survives a stale remover after a reload installs a newer guard, and restores a plain writable property on removal. Backend cases prove CLIProxyAPI, `openai-codex`, and `openai` models (including API GPT-5.5 and GPT-5.4) reach 922,000, while Codex GPT-5.5, non-OpenAI models, other providers, unlisted OpenAI models, and a `models.json` override already at the maximum stay untouched. Notices report the trigger as window minus reserve, warn when the current context is past it, and warn when auto-compaction is off and the context exceeds the window. A Pi host fixture resolves the live session through the sticky-defaults capture for Pi's native `openai-codex/gpt-6-astra`, applies `max` under the guard, proves a provider re-registration through the extension API (which makes Pi write the fresh registry object with no event) keeps 922,000 on the refreshed model, and proves `getContextUsage()` reports 922,000 while a `compaction.modelOverrides` reserve still resolves for the copy.
+Argument cases accept `max` or `default` with an optional trailing `global` and reject everything else. Completion cases list the scopes after a completed mode with the session scope first, and an editor fixture proves Tab on a mode appends the space and opens the scope menu, a typed space after a mode opens it, Tab on the session scope completes without reopening, and other commands, texts, and an already open menu are left alone. A fake session and registry prove no choice keeps the registry model; a session `max` installs a 922,000-token copy without mutating the registry object; global `max` applies when the session defers through a `null` entry, a session `default` restores the registry object, and a simulated registry refresh is corrected on the next apply. The write guard windows each assigned eligible model immediately, passes ineligible and `default` models through untouched, survives a stale remover after a reload installs a newer guard, and restores a plain writable property on removal. Backend cases prove CLIProxyAPI, `openai-codex`, and `openai` models (including API GPT-5.5 and GPT-5.4, and GPT-6.2 Sol and GPT-6.1 Terra from their 500,000 registration) reach 922,000, while Codex GPT-5.5, non-OpenAI models, other providers, unlisted OpenAI models, and a `models.json` override already at the maximum stay untouched. Notices report the trigger as window minus reserve, warn when the current context is past it, and warn when auto-compaction is off and the context exceeds the window. A Pi host fixture resolves the live session through the sticky-defaults capture for Pi's native `openai-codex/gpt-6-astra`, applies `max` under the guard, proves a provider re-registration through the extension API (which makes Pi write the fresh registry object with no event) keeps 922,000 on the refreshed model, and proves `getContextUsage()` reports 922,000 while a `compaction.modelOverrides` reserve still resolves for the copy.
 
 ## Commit guard fixtures
 
@@ -294,7 +288,7 @@ Strict compiler and coverage gates keep test fixtures from hiding unsafe assumpt
 
 ## Coverage boundary
 
-Host-boundary fixtures instantiate Pi 1.5.2's real session, settings, model, selector, manager, extension-runner, and editor surfaces.
+Host-boundary fixtures instantiate Pi 1.7.0's real session, settings, model, selector, manager, extension-runner, and editor surfaces.
 
 The sticky-default fixture uses `AgentSession`, `SettingsManager`, `ModelRuntime`, the resource loader, and extension runner. Session search uses Pi's selector and manager, while image history uses pi-tui's `Editor`. These cover settings-cache resolution, lifecycle teardown, selector refiltering, native history state, and Up handling. Session-title, history-seeding, autocomplete, early-cancellation, fullscreen-keybinding, and footer fixtures run the extension's complete lifecycle callbacks against minimal fake API and component trees, and the questionnaire fixture calls its registered `tool_result` handler directly.
 

@@ -40,7 +40,7 @@ Tests verify quiet no-op updates, partial failure followed by restart, inherited
 
 Restart arguments preserve option values, replace continuation with the selected session, reject replay-unsafe inputs, and consume restart markers only for the owning PID.
 
-A real child-process test replaces Node from its exit callback, proving that PID is retained and awaited cleanup runs before replacement. Actual Pi terminal rendering and registry updates are not exercised by this test.
+An applied `--agent-dir` pair is dropped before parsing, a flag-shaped directory value exposes the startup prompt behind it and refuses replay, and a pair Pi did not apply stays an unknown flag. A real child-process test replaces Node from its exit callback, proving that PID is retained and awaited cleanup runs before replacement. Actual Pi terminal rendering and registry updates are not exercised by this test.
 
 ## Change detection
 

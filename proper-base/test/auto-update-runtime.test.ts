@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -17,6 +17,7 @@ import {
 	run,
 	summary,
 	updateStatus,
+	withoutAgentDir,
 } from "../src/auto-update/runtime.ts";
 
 const options = () => ({
@@ -50,6 +51,30 @@ test("restart preserves option values and pins continuation to the selected sess
 		"--no-session",
 	]);
 	assert.equal(restartArgs(["-c"], parseArgs(["-c"])), undefined);
+});
+
+test("restart sees the arguments Pi parsed after taking --agent-dir", () => {
+	const replay = (raw: string[], agentDir: string) => {
+		const args = withoutAgentDir(raw, agentDir);
+		return restartArgs(args, parseArgs(args));
+	};
+	// The profile travels in PI_CODING_AGENT_DIR, which a restart inherits.
+	assert.deepEqual(
+		replay(["--agent-dir", "/profile", "--model", "model"], "/profile"),
+		["--model", "model"],
+	);
+	// Pi takes the next argument as the directory even when it is a flag, so
+	// what follows is a startup prompt and must not be replayed.
+	assert.equal(
+		replay(["--agent-dir", "--model", "startup prompt"], resolve("--model")),
+		undefined,
+	);
+	// A pair Pi did not apply, as on Pi before 1.7.0, stays an unknown flag.
+	assert.equal(replay(["--agent-dir", "/profile"], "/default"), undefined);
+	assert.deepEqual(
+		withoutAgentDir(["--", "--agent-dir", "/profile"], "/profile"),
+		["--", "--agent-dir", "/profile"],
+	);
 });
 
 test("restart refuses prompts, files, selectors, unknown flags and invalid arguments", () => {

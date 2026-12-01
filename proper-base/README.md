@@ -42,9 +42,9 @@ proactive subagent delegation, and deferred automatic updates.
 - CLIProxyAPI `empty_stream` failures and `Selected model is at capacity`
   overload errors become normal retryable network errors, so Pi applies its
   existing retry budget and backoff.
-- `/tokens max` raises an OpenAI model's context window from its 272K default
-  to the backend's 922K input cap for this session, through `openai-codex`,
-  CLIProxyAPI, or the `openai` API. `/tokens default` returns to
+- `/tokens max` raises an OpenAI model's context window from its 272K or 500K
+  default to the backend's 922K input cap for this session, through
+  `openai-codex`, CLIProxyAPI, or the `openai` API. `/tokens default` returns to
   the default. Append `global` to set it for every session (saved as
   `contextTokens` in `~/.pi/agent/proper-base.json`); a session choice
   overrides the global one. Bare `/tokens` shows the current window. Tab on
@@ -173,12 +173,10 @@ to the newest output.
 | Home, End, PageUp, PageDown | Stay assigned to the prompt editor. |
 | Ctrl+Shift+Home or End | Jump the transcript to its top or bottom. |
 | Ctrl+Shift+PageUp or PageDown | Scroll the transcript by one page. |
-| Mouse wheel | Scroll three lines per notch instead of Pi's one. |
 | Double-click | Select a complete one-line URL, path, flag, qualified identifier, or quoted value when possible. |
 
-Set `PROPER_WHEEL_SCROLL_LINES` to a positive integer to change the wheel step,
-for example `1` in a terminal that already sends one report per scrolled line.
-Wheel and transcript scroll keys keep working while an `ask_user_question`
+The wheel step is Pi's own `fullscreenWheelScrollLines` setting, under
+`/settings`. Wheel and transcript scroll keys keep working while an `ask_user_question`
 questionnaire or other overlay has focus, so earlier context stays reachable.
 
 Typing or pasting clears a mouse selection, so a stale highlight never sits
@@ -189,10 +187,6 @@ Copying fullscreen Markdown paragraphs and blockquotes removes display margins,
 quote borders, and screen-width line breaks. Real newlines, paragraph boundaries,
 and code indentation stay intact. Works with copy-on-select and Pi's configured
 copy shortcut. Lists, tables, and unmatched custom output keep native copying.
-
-Scrolling away from current output adds a `↓ jump to bottom` row above the
-prompt. Clicking it returns to the newest output without disabling scrollbar
-dragging.
 
 Extension widgets that Pi would pin above the prompt (for example the
 pi-subagents async-agents card) render at the end of the transcript instead, so
@@ -389,7 +383,7 @@ highlight. Custom replacement footers are not changed.
 
 ## Install
 
-Node 22.19 or newer is required. The package is tested against Pi 1.5.2.
+Node 22.19 or newer is required. The package is tested against Pi 1.7.0.
 
 From npm:
 
@@ -431,7 +425,6 @@ described in [UPDATES.md](./UPDATES.md#disable).
 
 | Environment variable | Effect |
 | --- | --- |
-| `PROPER_WHEEL_SCROLL_LINES` | Lines per mouse-wheel notch in fullscreen mode. Default `3`. |
 | `PROPER_UPDATER_OFF=1` | Skips automatic updates for one launch, like `--no-auto-update`. |
 | `CLIPROXYAPI_FAST` | The provider's Fast override. While it is set, `/fast-global` refuses to write. |
 | `CLIPROXYAPI_PROVIDER_ID` | Provider ID that Fast mode and `/tokens` treat as CLIProxyAPI. Otherwise `providerId` from `cliproxyapi.json`, then `cliproxyapi`. |

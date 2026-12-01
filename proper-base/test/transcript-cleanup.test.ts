@@ -204,7 +204,7 @@ test("skill disclosures remain clickable in cleaned history and during a run", (
 	assert.ok(controller);
 	try {
 		const render = () => {
-			tui.previousScreen = chat.render(80);
+			tui.previousScreen = [...chat.render(80)];
 			return tui.previousScreen.map(stripTerminalSequences).join("\n");
 		};
 		for (const running of [false, true]) {

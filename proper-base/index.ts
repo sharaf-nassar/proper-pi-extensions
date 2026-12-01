@@ -69,7 +69,6 @@ import {
 	type ImagePreviewController,
 	installImagePreview,
 } from "./src/image-preview.ts";
-import { installJumpToBottom } from "./src/jump-to-bottom.ts";
 import { installOsc8LinkIds } from "./src/osc8-link-ids.ts";
 import { installOverlayScroll } from "./src/overlay-scroll.ts";
 import {
@@ -102,7 +101,6 @@ import {
 	type TranscriptCleanupController,
 } from "./src/transcript-cleanup.ts";
 import { normalizeCpaTransientError } from "./src/transient-retry.ts";
-import { installWheelScrollLines } from "./src/wheel-scroll.ts";
 import { installWidgetTranscript } from "./src/widget-transcript.ts";
 
 /** Prompts seeded into the editor. Older prompts past this point are dropped. */
@@ -371,12 +369,10 @@ export default function (pi: ExtensionAPI) {
 
 	let removeFooterColors: (() => void) | undefined;
 	let removeKeybindings: (() => void) | undefined;
-	let removeWheelScroll: (() => void) | undefined;
 	// ctx.ui.addAutocompleteProvider() returns void and stacks permanently, so
 	// re-registering on every session_start would leave one live provider per
 	// session load. Register the model sort exactly once.
 	let autocompleteInstalled = false;
-	let removeJumpToBottom: (() => void) | undefined;
 	let removePromptJump: (() => void) | undefined;
 	let settings: SettingsController | undefined;
 	let removeEditorMouseGuard: (() => void) | undefined;
@@ -736,13 +732,9 @@ export default function (pi: ExtensionAPI) {
 		stickyDefaults.restore();
 		removeKeybindings?.();
 		removeKeybindings = undefined;
-		removeWheelScroll?.();
-		removeWheelScroll = undefined;
 		removeFooterColors?.();
 		removeFooterColors = undefined;
 		fastOverlay.stopDisplayRefresh();
-		removeJumpToBottom?.();
-		removeJumpToBottom = undefined;
 		removePromptJump?.();
 		removePromptJump = undefined;
 		settings?.dispose();
@@ -871,9 +863,6 @@ export default function (pi: ExtensionAPI) {
 				new CustomEditor(tui, theme, keybindings);
 			activeEditor = editor as PromptEditor;
 			activeTui = tui;
-			// @lat: [[lat.md/proper-base/lifecycle#Prompt history lifecycle#Wheel scroll rate]]
-			removeWheelScroll?.();
-			removeWheelScroll = installWheelScrollLines(tui);
 			// @lat: [[lat.md/proper-base/lifecycle#Prompt history lifecycle#Settled transcript]]
 			transcriptCleanup?.uninstall();
 			transcriptCleanup = installTranscriptCleanup(tui, ctx);
@@ -899,8 +888,6 @@ export default function (pi: ExtensionAPI) {
 			removeOsc8LinkIds?.();
 			removeOsc8LinkIds = installOsc8LinkIds(tui);
 			historyGuard = installHistoryGuard(editor);
-			removeJumpToBottom?.();
-			removeJumpToBottom = installJumpToBottom(editor, tui);
 			removePromptJump?.();
 			settings?.dispose();
 			settings = installSettings(tui, editor, getAgentDir(), (error) =>

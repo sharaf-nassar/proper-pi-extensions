@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { type FileHandle, mkdir, open, unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Args } from "@earendil-works/pi-coding-agent";
 
@@ -20,6 +20,26 @@ export function consumeRestartMarker(
 	const restarted = env[RESTART_MARKER] === String(pid);
 	delete env[RESTART_MARKER];
 	return restarted;
+}
+
+/**
+ * Pi 1.7.0 takes each `--agent-dir <dir>` pair out of its arguments before
+ * parsing them, whatever the value looks like, and applies it through
+ * PI_CODING_AGENT_DIR, which a restart inherits. Drop the pairs Pi applied so
+ * the parser sees what Pi saw. A pair Pi did not apply stays and reads as an
+ * unknown flag, which defers restart.
+ */
+// @lat: [[auto-updates#Restart contract]]
+export function withoutAgentDir(raw: string[], agentDir: string): string[] {
+	const args: string[] = [];
+	for (let i = 0; i < raw.length; i++) {
+		const arg = raw[i];
+		if (arg === "--") return [...args, ...raw.slice(i)];
+		const dir = raw[i + 1];
+		if (arg === "--agent-dir" && dir && resolve(dir) === resolve(agentDir)) i++;
+		else if (arg !== undefined) args.push(arg);
+	}
+	return args;
 }
 
 // @lat: [[auto-updates#Restart contract]]

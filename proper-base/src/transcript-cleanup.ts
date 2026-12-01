@@ -48,7 +48,7 @@ type State = {
 type AssistantRenderCache = {
 	message: AssistantMessage;
 	width: number;
-	lines: Map<string, string[]>;
+	lines: Map<string, readonly string[]>;
 };
 type DetailKind = "tool" | "error";
 /**
@@ -255,7 +255,9 @@ function renderActive(
 	sink: OutlineEntry[],
 	base: number,
 ): string[] {
-	const output: string[][] = Array.from({ length: children.length });
+	const output: (readonly string[])[] = Array.from({
+		length: children.length,
+	});
 	const hits: DetailHit[][] = Array.from({ length: children.length });
 	let hasTextBelow = false;
 	for (let index = children.length - 1; index >= 0; index--) {
@@ -484,7 +486,7 @@ function renderExpandable(
 	child: Component,
 	width: number,
 	state: State,
-): string[] {
+): readonly string[] {
 	const expandable = child as ToolComponent;
 	if (typeof expandable.setExpanded !== "function") return child.render(width);
 	expandable.setExpanded(state.expanded.get(child) ?? state.globalExpanded);
@@ -506,7 +508,7 @@ function renderAssistantContent(
 	content: AssistantMessage["content"],
 	width: number,
 	state: State,
-): string[] {
+): readonly string[] {
 	if (!assistant.updateContent) return assistant.render(width);
 	// The updateContent swap below rebuilds the component's children and
 	// discards their internal render caches, so re-running it every frame
@@ -530,11 +532,11 @@ function renderAssistantContent(
 	}
 }
 
-function withVerticalSpacing(lines: string[]): string[] {
+function withVerticalSpacing(lines: readonly string[]): string[] {
 	return lines.length ? ["", ...lines, ""] : [];
 }
 
-function hasSectionText(lines: string[]): boolean {
+function hasSectionText(lines: readonly string[]): boolean {
 	return lines.some((line) => {
 		const text = stripTerminalSequences(line).trim();
 		return (
@@ -716,7 +718,14 @@ function screenLines(tui: TUI): string[] {
 	return host.previousScreen ?? host.previousLines ?? [];
 }
 
-function prioritize(tui: TUI, listener: TuiInputListener): void {
+/**
+ * Pi's alternate-screen renderer consumes every mouse event from a listener it
+ * registers in its own constructor, so an extension listener never sees a
+ * click. Moving ours to the front of the set is the only way a control can
+ * respond to the mouse; if that internal field ever changes shape the control
+ * keeps rendering and simply stops reacting.
+ */
+export function prioritize(tui: TUI, listener: TuiInputListener): void {
 	const listeners = (tui as MouseTui).inputListeners;
 	if (!listeners?.has(listener)) return;
 	const rest = [...listeners].filter((entry) => entry !== listener);

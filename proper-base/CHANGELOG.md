@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.8.5]
+
+Pi 1.7.0 compatibility release. `/tokens max` covers the GPT-6.2 models, automatic restart works for launches that use `--agent-dir`, and two features Pi now provides itself are removed. The package is tested against Pi 1.7.0.
+
+### Improvements
+
+- **`/tokens max` for GPT-6.2 Sol, GPT-6.2 Astra, and GPT-6.1 Terra** - These models can use the 922K input window through `openai-codex`, CLIProxyAPI, or the `openai` API.
+
+### Fixes
+
+- **Automatic restart with `--agent-dir`** - A Pi started with its new `--agent-dir` flag restarts after an update with the same profile, instead of asking for a manual restart.
+
+### Upgrade Notes
+
+- The `↓ jump to bottom` row above the prompt is removed. Pi's own `Jump to latest message` label, shown in the transcript while it is scrolled up, replaces it.
+- `PROPER_WHEEL_SCROLL_LINES` is removed. It has no effect on Pi 1.5.2 or later; set Pi's `fullscreenWheelScrollLines` under `/settings` instead.
+- In a terminal that supports program resume, a Pi restarted by an automatic update reports no resume command. Quit and start Pi again to restore it.
+
 ## [0.8.4]
 
 Restores prompt display on Pi 1.5.1 and later, where slash-command prompts showed their expanded body and extra skill blocks appeared as raw text. Update notices and the updater's progress line also work again. The package is tested against Pi 1.5.2.

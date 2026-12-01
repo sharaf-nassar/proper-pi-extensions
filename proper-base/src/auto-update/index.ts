@@ -24,6 +24,7 @@ import {
 	run,
 	summary,
 	updateStatus,
+	withoutAgentDir,
 } from "./runtime.ts";
 import { installSettings } from "./settings.ts";
 
@@ -63,7 +64,7 @@ export function registerAutoUpdates(pi: ExtensionAPI): void {
 	let settings: ReturnType<typeof installSettings> | undefined;
 	let autoUpdateEnabled = true;
 	const refreshObserver = (ctx: ExtensionContext) => {
-		const parsed = parseArgs(process.argv.slice(2));
+		const parsed = parseArgs(withoutAgentDir(process.argv.slice(2), agentDir));
 		if (
 			ctx.mode === "tui" &&
 			autoUpdateEnabled &&
@@ -102,7 +103,7 @@ export function registerAutoUpdates(pi: ExtensionAPI): void {
 				ctx.ui.notify(result?.slice(0, 1200) || "Updates active.", "info");
 			return;
 		}
-		const rawArgs = process.argv.slice(2);
+		const rawArgs = withoutAgentDir(process.argv.slice(2), agentDir);
 		const parsed = parseArgs(rawArgs);
 		if (
 			ctx.mode !== "tui" ||

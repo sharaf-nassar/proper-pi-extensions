@@ -241,6 +241,10 @@ test("each OpenAI backend gets its own hardcoded maximum", async () => {
 			[model(CPA, "gpt-6-luna"), 922000],
 			[model("openai-codex", "gpt-6-astra"), 922000],
 			[model("openai-codex", "gpt-6.1-sol"), 922000],
+			// Pi 1.7.0 registers these three on Codex at 500,000 or 272,000.
+			[model("openai-codex", "gpt-6.2-sol", 500000), 922000],
+			[model(CPA, "gpt-6.2-astra"), 922000],
+			[model(CPA, "gpt-6.1-terra", 500000), 922000],
 			[model("openai-codex", "gpt-5.6-terra"), 922000],
 			[model("openai", "gpt-6-astra"), 922000],
 			[model("openai", "gpt-5.5"), 922000],

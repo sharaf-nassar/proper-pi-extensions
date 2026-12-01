@@ -7,8 +7,7 @@ import {
 	visibleWidth,
 } from "@earendil-works/pi-tui";
 
-import { prioritize } from "./jump-to-bottom.ts";
-import type { OutlineEntry } from "./transcript-cleanup.ts";
+import { type OutlineEntry, prioritize } from "./transcript-cleanup.ts";
 
 const INSTALLED = Symbol.for("pi-proper-base.prompt-jump");
 // Plain arrows rather than arrowheads or chevrons: U+2303/U+2304 and the
