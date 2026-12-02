@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.3]
+
+Maintenance release for Pi 1.7.0. Compaction and recall behave as in 0.4.2. The package is tested against Pi 1.7.0.
+
 ## [0.4.2]
 
 Recall no longer garbles emoji and other characters outside the Basic Multilingual Plane at page and excerpt edges. The package is tested against Pi 1.5.2.

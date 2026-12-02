@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.3]
+
+Maintenance release for Pi 1.7.0. Rewriting is unchanged from 1.0.2. The package is tested against Pi 1.7.0.
+
 ## [1.0.2]
 
 Restores the word diff on rewritten prompts for Pi 1.5.1 and later. The package is tested against Pi 1.5.2.

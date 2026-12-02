@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.3]
+
+Maintenance release for Pi 1.7.0. Routing and judge behavior are unchanged from 1.1.2. The package is tested against Pi 1.7.0.
+
 ## [1.1.2]
 
 Gemini 4 judges now honor the configured effort. The package is tested against Pi 1.5.2.
