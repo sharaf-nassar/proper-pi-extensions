@@ -1,6 +1,6 @@
 {
   "name": "proper-pacify",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Optimize the tone of Pi prompts without changing their content",
   "keywords": [
     "pi-package",
