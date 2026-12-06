@@ -84,12 +84,34 @@ import type {
 	InputEventResult,
 } from "@earendil-works/pi-coding-agent";
 import { DynamicBorder, getAgentDir } from "@earendil-works/pi-coding-agent";
+import * as piTui from "@earendil-works/pi-tui";
 import {
 	Container,
 	type SelectItem,
 	SelectList,
 	Text,
 } from "@earendil-works/pi-tui";
+
+// Pi 1.8.0 adds decodePrintableKey, which also reads xterm modifyOtherKeys
+// keys such as Shift+G in tmux; older Pi exports only the Kitty decoder.
+const decodePrintable = piTui.decodePrintableKey ?? piTui.decodeKittyPrintable;
+
+/** Text one terminal input adds to a masked prompt; empty for ignored keys. */
+export function maskedText(data: string): string {
+	const stripControls = (text: string) =>
+		[...text]
+			.filter((character) => {
+				const code = character.charCodeAt(0);
+				return code >= 32 && code !== 127;
+			})
+			.join("");
+	const printable = decodePrintable(data);
+	if (printable !== undefined) return printable;
+	if (data.startsWith("\x1b[200~"))
+		return stripControls(data.slice(6).split("\x1b[201~").join(""));
+	// other \x1b… sequences (arrows etc.): ignored
+	return data.startsWith("\x1b") ? "" : stripControls(data);
+}
 
 const PROVIDER = "llm-router";
 const CPA_PROVIDER = "cliproxyapi";
@@ -1279,6 +1301,7 @@ function googleThinkingOptions(model: RegistryModel, effort: string) {
 }
 
 function registryJudgeRunner(
+	pi: ExtensionAPI,
 	ctx: ExtensionContext,
 	cfg: Config,
 	model: RegistryModel,
@@ -1436,6 +1459,16 @@ function registryJudgeRunner(
 					context,
 					options,
 				);
+				// No session message carries judge spend; Pi 1.8.0 adds it to the
+				// footer cost. A session replaced meanwhile only loses the record.
+				try {
+					pi.appendUsage?.({
+						kind: "llm-router-judge",
+						provider: model.provider,
+						model: model.id,
+						usage: response.usage,
+					});
+				} catch {}
 				const call = response.content.find(
 					(part) => part.type === "toolCall" && part.name === "route_model",
 				);
@@ -1614,7 +1647,7 @@ export default function (pi: ExtensionAPI) {
 		}
 		return {
 			models,
-			judge: registryJudgeRunner(ctx, cfg, judgeModel),
+			judge: registryJudgeRunner(pi, ctx, cfg, judgeModel),
 		};
 	}
 
@@ -1961,13 +1994,6 @@ export default function (pi: ExtensionAPI) {
 		return ctx.ui.custom(
 			(tui, theme, _keybindings, done) => {
 				let value = "";
-				const stripControls = (text: string) =>
-					[...text]
-						.filter((character) => {
-							const code = character.charCodeAt(0);
-							return code >= 32 && code !== 127;
-						})
-						.join("");
 				return {
 					invalidate() {},
 					// pi-tui aborts if a rendered line exceeds the terminal —
@@ -1996,10 +2022,7 @@ export default function (pi: ExtensionAPI) {
 							return;
 						}
 						if (data === "\x7f" || data === "\b") value = value.slice(0, -1);
-						else if (data.startsWith("\x1b[200~"))
-							value += stripControls(data.slice(6).split("\x1b[201~").join(""));
-						else if (!data.startsWith("\x1b")) value += stripControls(data);
-						// other \x1b… sequences (arrows etc.): ignored
+						else value += maskedText(data);
 						tui.requestRender();
 					},
 				};

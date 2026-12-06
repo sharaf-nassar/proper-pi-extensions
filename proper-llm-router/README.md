@@ -53,6 +53,8 @@ are normal task text unless pinned.
   are unaffected.
 - The judge makes at most two 60-second attempts. Pressing Esc cancels judging,
   discards the prompt, and leaves routing armed.
+- On Pi 1.8.0 or newer, judge spend is included in Pi's footer cost and
+  `/session` totals. Older Pi does not count it.
 - Later turns make no judge call.
 
 ### Model slots
@@ -220,7 +222,7 @@ modified.
 Use Node 22.19 or newer and Pi 1.1.0 or newer, the first release whose
 built-in catalog lists every default model (Claude Haiku 5.5 arrived in
 1.1.0; virtual models and GPT-6.1 Sol in 0.99.1). The
-extension and `ultra` compatibility layer are tested against Pi 1.7.0.
+extension and `ultra` compatibility layer are tested against Pi 1.8.0.
 
 Install the published package:
 

@@ -667,8 +667,19 @@ export default function properCompact(
 		};
 		let deadline: AbortSignal | undefined;
 		const record = (status: string) => {
-			if (!generation.aborted && attempt.calls)
-				pi.appendEntry(ATTEMPT, { status, ...attempt });
+			if (generation.aborted || !attempt.calls) return;
+			pi.appendEntry(ATTEMPT, { status, ...attempt });
+			// Pi counts a stored summary's usage itself. Other attempts spend tokens
+			// no entry carries, so Pi 1.8.0 adds them to the footer cost from here.
+			const [provider = "", ...id] = attempt.model?.split("/") ?? [];
+			if (status !== "generated")
+				pi.appendUsage?.({
+					kind: "proper-compact",
+					provider,
+					model: id.join("/"),
+					usage: attempt.usage,
+					note: status,
+				});
 		};
 		try {
 			config = await loadConfig(configPath);

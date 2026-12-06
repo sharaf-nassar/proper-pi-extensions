@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.3]
+
+Maintenance release for Pi 1.8.0. Prompt selection is unchanged from 0.2.2. The package is tested against Pi 1.8.0.
+
 ## [0.2.2]
 
 Maintenance release for Pi 1.7.0. Prompt selection is unchanged from 0.2.1. The package is tested against Pi 1.7.0.

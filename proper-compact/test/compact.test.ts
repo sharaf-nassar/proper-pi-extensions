@@ -256,6 +256,15 @@ test("invalid output uses explicit stock fallback and preserves failed-attempt u
 		.find((entry) => entry.type === "custom");
 	assert.equal(attempt.data.status, "failed");
 	assert.deepEqual(attempt.data.usage, usage);
+	// The stock summary carries only its own usage, so the failed attempt's
+	// spend reaches Pi's session totals as a usage entry.
+	const spent: any = f.manager
+		.getEntries()
+		.find((entry) => entry.type === "usage");
+	assert.deepEqual(
+		[spent.kind, spent.provider, spent.model, spent.note, spent.usage],
+		["proper-compact", "fixture", "summary", "failed", usage],
+	);
 	assert.deepEqual(f.errors, []);
 });
 

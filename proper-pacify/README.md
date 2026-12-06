@@ -168,7 +168,7 @@ command, a choice such as `A` or `1B 2C`, `yes`, `no`, an alias, a URL, or
 any prompt of at most two words.
 
 Pacification happens before registered command handlers and the input-handler
-chain, regardless of package installation order. Pi 1.7.0 still has no public
+chain, regardless of package installation order. Pi 1.8.0 still has no public
 pre-command hook, so a small compatibility adapter wraps the host's
 `AgentSession.prompt`. Pi still handles dispatch, expansion and queueing.
 Shutdown restores owned adapters and aborts outstanding rewrites; reload
@@ -202,6 +202,9 @@ Cancellation and failure are written to the session transcript through Pi's
 notification API rather than to a footer status slot, so they appear beside the
 entry instead of competing for one truncated line. A failure adds no second
 entry.
+
+On Pi 1.8.0 or newer, the rewrite model's spend is included in Pi's footer cost
+and `/session` totals. Older Pi does not count it.
 
 Esc cancels an in-flight automatic rewrite and discards the prompt. Model,
 authentication, transport, non-stop completion, and rejected-rewrite failures
@@ -261,7 +264,7 @@ below. Remove any stale direct-file registration so Pi loads one copy.
 ## Development
 
 Use Node 22.19 or newer and Pi 0.99.0 or newer, the first release whose
-prompt preflight reports a dispatch disposition. Tested against Pi 1.7.0;
+prompt preflight reports a dispatch disposition. Tested against Pi 1.8.0;
 development dependencies follow latest Pi releases.
 
 ```bash

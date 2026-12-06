@@ -1,3 +1,4 @@
+import * as piTui from "@earendil-works/pi-tui";
 import {
 	type Component,
 	decodeKittyPrintable,
@@ -6,6 +7,10 @@ import {
 	truncateToWidth,
 	visibleWidth,
 } from "@earendil-works/pi-tui";
+
+// Pi 1.8.0 adds decodePrintableKey, which also reads xterm modifyOtherKeys
+// keys such as Shift+G in tmux; older Pi exports only the Kitty decoder.
+const decodePrintable = piTui.decodePrintableKey ?? decodeKittyPrintable;
 
 const INSTALLED = Symbol.for("pi-proper-base.editor-navigation");
 const REVERSE_SEARCH_INSTALLED = Symbol.for(
@@ -575,8 +580,7 @@ export function installReverseHistorySearch(
 		}
 
 		const printable =
-			decodeKittyPrintable(data) ??
-			(/^[^\p{Cc}]+$/u.test(data) ? data : undefined);
+			decodePrintable(data) ?? (/^[^\p{Cc}]+$/u.test(data) ? data : undefined);
 		if (printable !== undefined) {
 			search.query += printable;
 			findMatch(search.index < 0 ? entries.length : search.index + 1);

@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.4]
+
+Judge spend now counts toward Pi's session cost, and the masked management-key prompt keeps shifted characters. The package is tested against Pi 1.8.0.
+
+### Improvements
+
+- **Judge cost in the footer** - On Pi 1.8.0 or newer, each judge call's token usage is added to the footer cost and `/session` totals. Routed sessions report a slightly higher cost than before, because that spend was not counted.
+
+### Fixes
+
+- **Capitals in the management-key prompt** - A shifted character typed into the masked prompt is kept in terminals that report it as an escape sequence, such as tmux, VS Code, GNOME Terminal, and Apple Terminal. Before, it was dropped without notice and the stored key was wrong. Pasting was not affected. Terminals that use xterm `modifyOtherKeys` need Pi 1.8.0.
+
 ## [1.1.3]
 
 Maintenance release for Pi 1.7.0. Routing and judge behavior are unchanged from 1.1.2. The package is tested against Pi 1.7.0.

@@ -36,6 +36,12 @@ It runs the judge under both `cliproxyapi-codex-responses` and `openai-codex-res
 
 The same runs require the configured effort in both `reasoningEffort` and `reasoning`, because CLIProxyAPI's provider implements only `streamSimple`. A fourth run makes `claude-opus-5-5` the CPA judge and requires `toolChoice: "auto"`, since Claude 5.1 and later reject forced tools through CPA.
 
+## Judge usage fixture
+
+The judge usage fixture verifies that judge spend reaches Pi's session usage.
+
+`test/judge-fast.test.ts` registers the extension against a pi API that has `appendUsage`, returns a valid verdict carrying usage from a stubbed `modelRegistry.complete()`, and requires exactly one record of kind `llm-router-judge` naming the resolved judge provider and model with that usage.
+
 ## Provider payload fixtures
 
 `test/judge-provider-payload.test.ts` drives real Pi serializers through the router input handler. `onPayload` stops before network I/O.
@@ -128,6 +134,12 @@ It drives `isTrivialInput()` with single-letter and numbered choices, yes/no ans
 
 Image-only inputs with empty or whitespace-only text also switch to the fallback for interactive, RPC, and extension sources, preserving the original attachments. Blank input without images remains unrouted.
 
+## Masked prompt fixture
+
+The masked prompt fixture verifies which text one terminal input adds to a secret.
+
+`test/non-cpa.test.ts` calls `maskedText()` directly. A plain character passes through, a shifted key decodes from both its xterm `modifyOtherKeys` and Kitty CSI-u forms, a bracketed paste loses its markers and control characters, and an arrow key adds nothing.
+
 ## Non-CPA config fixture
 
 The non-CPA config fixture verifies that CPA-only controls disappear when Pi has no authenticated `cliproxyapi` model.
@@ -148,7 +160,7 @@ It disables routing from an armed session and requires the first menu entry to b
 
 ## Ultra compatibility fixtures
 
-`test/ultra-thinking.test.ts` exercises the reload-safe prototype helpers against fake classes without editing pi internals. Its payload check imports the Pi runtime resolved in the package lock, currently 1.7.0.
+`test/ultra-thinking.test.ts` exercises the reload-safe prototype helpers against fake classes without editing pi internals. Its payload check imports the Pi runtime resolved in the package lock, currently 1.8.0.
 
 It verifies the shared thinking-level list ends in `ultra`, model capability filtering requires a non-empty `thinkingLevelMap.ultra`, native available-level discovery appends `ultra` only for supported models, unsupported transitions clamp to the highest available level, repeated installation does not stack patches, and the editor border reuses pi's maximum-effort theme color. A resolution fixture asserts the module-load shim reached the pinned runtime's real `AgentSession` and `Theme` classes through the public package export — the global patch markers are present and reinstallation takes the idempotent no-op path. A second fixture captures Pi's bundled OpenAI Responses payload before network I/O and verifies the model mapping sends `reasoning.effort: "ultra"`.
 

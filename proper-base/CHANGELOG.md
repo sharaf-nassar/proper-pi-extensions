@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.6]
+
+Pi 1.8.0 compatibility release. Reverse history search accepts shifted characters in more terminals. The package is tested against Pi 1.8.0.
+
+### Fixes
+
+- **Capitals in Ctrl+R search under tmux and similar terminals** - A shifted character typed during reverse history search is added to the query instead of ending the search. This affects terminals that report the key as an xterm `modifyOtherKeys` sequence, such as tmux, VS Code, GNOME Terminal, and Apple Terminal, and requires Pi 1.8.0.
+
 ## [0.8.5]
 
 Pi 1.7.0 compatibility release. `/tokens max` covers the GPT-6.2 models, automatic restart works for launches that use `--agent-dir`, and two features Pi now provides itself are removed. The package is tested against Pi 1.7.0.

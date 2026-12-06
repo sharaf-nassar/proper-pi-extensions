@@ -33,7 +33,7 @@ const models = [
 	api: "cliproxyapi-codex-responses",
 }));
 
-function inputHandler() {
+function inputHandler(extra: Record<string, unknown> = {}) {
 	let handler:
 		| ((event: any, ctx: any) => Promise<{ action: string }>)
 		| undefined;
@@ -46,6 +46,7 @@ function inputHandler() {
 		async setModel() {
 			return true;
 		},
+		...extra,
 	} as unknown as Parameters<typeof llmRouter>[0]);
 	assert.ok(handler);
 	return handler;
@@ -140,6 +141,51 @@ test("CPA judge uses Pi registry auth and forwards fast mode", async () => {
 	// Claude 5.1+ rejects forced tools, and CPA passes the 400 through
 	assert.equal(captured[3]?.model.id, "claude-opus-5-5");
 	assert.equal(captured[3]?.options.toolChoice, "auto");
+});
+
+// @lat: [[lat.md/proper-llm-router/tests#Verification#Judge usage fixture]]
+test("judge spend is recorded as session usage", async () => {
+	mkdirSync(join(testHome, ".pi", "agent"), { recursive: true });
+	saveConfig(loadConfig("/__proper-llm-router-missing-config__.json"));
+	const records: unknown[] = [];
+	const handler = inputHandler({
+		appendUsage: (record: unknown) => records.push(record),
+	});
+	const usage = { totalTokens: 7 };
+	await handler(
+		{ text: "implement a specified parser", images: [] },
+		{
+			model: { provider: "llm-router", id: "auto" },
+			modelRegistry: {
+				getAvailable: () => models,
+				find: (provider: string, id: string) =>
+					models.find(
+						(model) => model.provider === provider && model.id === id,
+					),
+				async complete() {
+					return {
+						content: [
+							{
+								type: "toolCall",
+								name: "route_model",
+								arguments: { model: "gpt-6-1-sol", rationale: "fixture" },
+							},
+						],
+						usage,
+					};
+				},
+			},
+			ui: { notify() {}, onTerminalInput: undefined },
+		},
+	);
+	assert.deepEqual(records, [
+		{
+			kind: "llm-router-judge",
+			provider: "cliproxyapi",
+			model: "gpt-6.1-sol",
+			usage,
+		},
+	]);
 });
 
 // @lat: [[lat.md/proper-llm-router/tests#Verification#Legacy auth config migration]]

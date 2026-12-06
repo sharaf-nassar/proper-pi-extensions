@@ -57,6 +57,8 @@ A judge whose model ID contains `claude` uses automatic tool choice on every API
 
 Responses, Chat, and Codex judges receive their effort in two fields. Raw provider streams read `reasoningEffort`; providers registered with only `streamSimple`, CLIProxyAPI among them, read `reasoning` and drop the other. Before the second field was added, every CLIProxyAPI judge silently ran at its model's default effort. Missing or invalid tool output and provider errors consume an attempt; user cancellation does not.
 
+No session message carries the judge call, so each judge response's usage is recorded with `pi.appendUsage()` under kind `llm-router-judge`. Pi 1.8.0 then counts judge spend in the footer cost and session statistics, including a first attempt that returned no valid verdict. Older Pi lacks the API and records nothing. A record that cannot be written, as after session replacement, is dropped without consuming an attempt.
+
 ## Direct routes
 
 Command pins and sentinels skip the judge and its model overrides but still resolve authenticated targets and consult the optional CPA quota gate.

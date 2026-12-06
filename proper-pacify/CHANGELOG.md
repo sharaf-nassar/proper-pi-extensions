@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.4]
+
+Rewrite spend now counts toward Pi's session cost. The package is tested against Pi 1.8.0.
+
+### Improvements
+
+- **Rewrite cost in the footer** - On Pi 1.8.0 or newer, each rewrite's token usage is added to the footer cost and `/session` totals. Sessions report a slightly higher cost than before, because that spend was not counted.
+
 ## [1.0.3]
 
 Maintenance release for Pi 1.7.0. Rewriting is unchanged from 1.0.2. The package is tested against Pi 1.7.0.

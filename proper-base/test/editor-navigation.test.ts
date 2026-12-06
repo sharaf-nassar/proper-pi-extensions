@@ -313,6 +313,20 @@ test("Ctrl+R incrementally searches older prompts and Ctrl+G restores the draft"
 	assert.ok(fixture.renders() > 0);
 });
 
+test("reverse search keeps shifted keys sent as xterm modifyOtherKeys", () => {
+	const fixture = reverseSearchFixture();
+	fixture.controller?.add("Git push");
+
+	fixture.editor.handleInput("\x12");
+	fixture.editor.handleInput("\x1b[27;2;71~");
+	assert.equal(fixture.editor.getText(), "Git push");
+	assert.match(
+		fixture.editor.render(40).at(-1) ?? "",
+		/reverse-i-search\)`G':/,
+	);
+	assert.deepEqual(fixture.delegated, []);
+});
+
 test("reverse search accepts with Escape, submits with Enter, and sees new prompts", () => {
 	const fixture = reverseSearchFixture("");
 	fixture.controller?.add("newest prompt");

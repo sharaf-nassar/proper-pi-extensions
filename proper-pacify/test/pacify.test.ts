@@ -289,6 +289,8 @@ test("commands and auto mode record the prompt and send pacified user text", asy
 	let inputHandler: ((event: any, ctx: any) => Promise<any>) | undefined;
 	const entries: any[] = [];
 	const sent: Array<{ text: string; options: unknown }> = [];
+	const usages: unknown[] = [];
+	const usage = { totalTokens: 7 };
 	const pi = {
 		registerEntryRenderer() {},
 		registerCommand(name: string, command: unknown) {
@@ -299,6 +301,9 @@ test("commands and auto mode record the prompt and send pacified user text", asy
 		},
 		appendEntry(type: string, data: unknown) {
 			entries.push({ type, data });
+		},
+		appendUsage(record: unknown) {
+			usages.push(record);
 		},
 		sendUserMessage(text: string, options: unknown) {
 			sent.push({ text, options });
@@ -321,7 +326,7 @@ test("commands and auto mode record the prompt and send pacified user text", asy
 		modelRegistry: {
 			getAvailable: () => models,
 			async complete() {
-				return reply(outputs.shift() ?? "");
+				return { ...reply(outputs.shift() ?? ""), usage };
 			},
 		},
 		ui: {
@@ -350,6 +355,15 @@ test("commands and auto mode record the prompt and send pacified user text", asy
 		before: "/skill:review fix this now",
 		model: "openai-codex/gpt-6-luna",
 	});
+	// The rewrite's spend reaches Pi's session totals as a usage record.
+	assert.deepEqual(usages, [
+		{
+			kind: "pacify",
+			provider: "openai-codex",
+			model: "gpt-6-luna",
+			usage,
+		},
+	]);
 	// A successful rewrite reports nothing separately: the entry is the progress
 	// indicator, so no notification duplicates the prompt beside it.
 	assert.equal(

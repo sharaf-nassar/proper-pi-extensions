@@ -112,6 +112,15 @@ export async function fixture(t: TestContext) {
 			appendEntry(type: string, data: unknown) {
 				manager.appendCustomEntry(type, data);
 			},
+			appendUsage(record: any) {
+				manager.appendUsage(
+					record.kind,
+					record.provider,
+					record.model,
+					record.usage,
+					record.note,
+				);
+			},
 		} as any,
 		configPath,
 	);

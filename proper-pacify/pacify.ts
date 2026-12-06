@@ -717,6 +717,7 @@ export async function pacifyText(
 	config: Config,
 	text: string,
 	signal: AbortSignal,
+	pi?: ExtensionAPI,
 ): Promise<PacifiedPrompt> {
 	const models = scopedModels(ctx);
 	const model = resolveModel(config.model, models, ctx.model?.provider);
@@ -751,6 +752,16 @@ export async function pacifyText(
 	if (signal.aborted || response.stopReason === "aborted") {
 		throw new PacifyCancelledError("pacification cancelled");
 	}
+	// No session message carries rewrite spend; Pi 1.8.0 adds it to the footer
+	// cost. Losing the record must never cost the user their prompt.
+	try {
+		pi?.appendUsage?.({
+			kind: "pacify",
+			provider: model.provider,
+			model: model.id,
+			usage: response.usage,
+		});
+	} catch {}
 	if (response.stopReason !== "stop") {
 		throw new PacifyError(
 			`pacify stopped with ${response.stopReason}${response.errorMessage ? `: ${response.errorMessage}` : ""}`,
@@ -786,6 +797,7 @@ export function isTrivialInput(text: string): boolean {
 }
 
 async function pacifyInput(
+	pi: ExtensionAPI,
 	ctx: ExtensionContext,
 	config: Config,
 	text: string,
@@ -798,7 +810,7 @@ async function pacifyInput(
 	if (isTrivialInput(body)) {
 		return { text, model: config.model, effort: config.effort };
 	}
-	const result = await pacifyText(ctx, config, body, signal);
+	const result = await pacifyText(ctx, config, body, signal, pi);
 	return {
 		text: `${prefix}${result.text}`,
 		model: result.model,
@@ -1001,7 +1013,7 @@ async function prepareIncoming(
 	);
 	try {
 		const result = await withCancellation(ctx, (signal) =>
-			pacifyInput(ctx, config, event.text, signal),
+			pacifyInput(pi, ctx, config, event.text, signal),
 		);
 		if (live && (!live.active || live.generation !== generation))
 			return { result: { action: "handled" } };
@@ -1159,7 +1171,7 @@ export default function properPacify(pi: ExtensionAPI): void {
 			const origin = appendLog(pi, ctx, config.model, args, commandFlags(args));
 			try {
 				const result = await withCancellation(ctx, (signal) =>
-					pacifyInput(ctx, config, args, signal),
+					pacifyInput(pi, ctx, config, args, signal),
 				);
 				if (live.active && live.generation === generation)
 					sendBypassed(pi, result.text, origin);

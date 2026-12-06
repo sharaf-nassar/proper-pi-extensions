@@ -48,7 +48,7 @@ It asserts that input beginning with either bypass command reaches dispatch untr
 
 ## Dispatch priority fixture
 
-The fixture invokes Pi 1.7.0's actual AgentSession prompt dispatch and ExtensionRunner, with a foreign extension registered first.
+The fixture invokes Pi 1.8.0's actual AgentSession prompt dispatch and ExtensionRunner, with a foreign extension registered first.
 
 Its partial host supplies image settings with auto-resizing disabled, keeping opaque-image identity assertions independent of Pi's image preprocessing.
 
@@ -60,7 +60,7 @@ The fixture verifies commands, automatic mode, transcript entries, and failure b
 
 It covers slash-token preservation, interactive and extension-origin input, one-shot recursion avoidance, template expansion, and cancellation. Print and JSON run modes receive an otherwise eligible prompt and must return it untouched without adding a transcript entry, proving headless children never pay for a rewrite. Trivial replies, including single-letter and numbered choices, yes/no answers, aliases, option sets, two-word acknowledgements, a URL, and a command whose argument is one such reply, must also pass through with no model call and no entry.
 
-It asserts that the entry holds exactly the original text and the target model — plus the pairing opt-out flag when the input is a command dispatch other than a skill command — that a successful rewrite emits no notification beside it, that a provider failure reports the error without appending a second entry, and that a cancelled rewrite appends a `cancelled` marker entry recording the discarded prompt. Bare commands pass through the wrapper without writing any entry.
+It asserts that the entry holds exactly the original text and the target model — plus the pairing opt-out flag when the input is a command dispatch other than a skill command — that the rewrite's usage is recorded once under kind `pacify` with the resolved provider and model, that a successful rewrite emits no notification beside it, that a provider failure reports the error without appending a second entry, and that a cancelled rewrite appends a `cancelled` marker entry recording the discarded prompt. Bare commands pass through the wrapper without writing any entry.
 
 ## Word diff fixture
 

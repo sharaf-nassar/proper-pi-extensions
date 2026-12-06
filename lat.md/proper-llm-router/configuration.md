@@ -125,7 +125,7 @@ A non-null judge effort is sent through Pi's provider-specific raw request optio
 
 The config summary reports whether the management key comes from the config file, the configured environment variable, or is unset. Runtime quota probes report unusable keys through the visible skipped-gate notice.
 
-Custom UI support masks typed characters and handles paste, backspace, Enter, Esc, and Ctrl-C. Older pi versions fall back to a visible editor.
+Custom UI support masks typed characters and handles paste, backspace, Enter, Esc, and Ctrl-C. A shifted character that the terminal reports as a Kitty CSI-u or xterm `modifyOtherKeys` sequence is decoded into the key, so a typed capital is not dropped from the secret; the `modifyOtherKeys` form uses pi-tui's `decodePrintableKey` from Pi 1.8.0. Every other escape sequence is ignored. Older pi versions fall back to a visible editor.
 
 A key entered in the UI is stored as plaintext in `llm-router.json`. An empty entry clears the file value and restores the environment fallback.
 

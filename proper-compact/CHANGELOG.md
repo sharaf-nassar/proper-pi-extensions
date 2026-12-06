@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.4]
+
+Failed and cancelled summary attempts now count toward Pi's session cost. The package is tested against Pi 1.8.0.
+
+### Improvements
+
+- **Cost of failed summaries in the footer** - On Pi 1.8.0 or newer, tokens spent on a summary attempt that failed or was cancelled are added to the footer cost and `/session` totals. Successful summaries were already counted.
+
 ## [0.4.3]
 
 Maintenance release for Pi 1.7.0. Compaction and recall behave as in 0.4.2. The package is tested against Pi 1.7.0.

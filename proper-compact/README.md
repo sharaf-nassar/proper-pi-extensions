@@ -1,7 +1,7 @@
 # proper-compact
 
 [Pi](https://pi.dev) summarizes older conversation to make room for new work.
-In Pi 1.7.0, stock summarization clips each tool result to its first 2,000
+In Pi 1.8.0, stock summarization clips each tool result to its first 2,000
 characters. The final error or test outcome in a long log may never reach the
 summarizer.
 
@@ -192,8 +192,9 @@ Returned response usage is summed across chunks and passed to Pi for successful
 checkpoint accounting. Hidden `proper-compact:attempt` entries record generated,
 failed, or cancelled attempts without transcript content or credentials.
 `generated` means returned by this hook, not necessarily committed: another
-extension can override it. Failed-attempt usage is retained in those entries,
-but Pi's normal session totals do not aggregate custom metadata. Responses
+extension can override it. Failed-attempt usage is retained in those entries.
+On Pi 1.8.0 or newer, the usage of a failed or cancelled attempt is also added
+to Pi's footer cost and `/session` totals; older Pi does not count it. Responses
 delivered before cancellation are accounted before checking the signal. No
 attempt entry is appended after session shutdown/replacement, to avoid writing
 into a different session. Providers may not report final usage when interrupted.
@@ -210,7 +211,7 @@ npm run typecheck
 npm run test:coverage
 ```
 
-Tests use Pi 1.7.0 compaction/persistence and registry routing with mocked model
+Tests use Pi 1.8.0 compaction/persistence and registry routing with mocked model
 responses. They cover trailing/interior failures, chunk coverage, repeated
 compaction, continuation prompts, thinking exclusion, context-edit provenance,
 plain-text refusals, invalid output, cancellation,

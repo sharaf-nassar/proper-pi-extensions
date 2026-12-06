@@ -19,6 +19,7 @@ const {
 	default: llmRouter,
 	isTrivialInput,
 	loadConfig,
+	maskedText,
 	removeLegacyPlaceholder,
 	resolveModelTarget,
 	saveConfig,
@@ -398,6 +399,15 @@ test("pinned commands switch direct providers without CPA", async () => {
 	);
 	assert.equal(switched?.provider, "anthropic");
 	assert.equal(switched?.id, "claude-fable-5-1");
+});
+
+// @lat: [[lat.md/proper-llm-router/tests#Verification#Masked prompt fixture]]
+test("masked prompt keeps shifted keys and drops other escape sequences", () => {
+	assert.equal(maskedText("a"), "a");
+	assert.equal(maskedText("\x1b[27;2;71~"), "G");
+	assert.equal(maskedText("\x1b[97:65;2u"), "A");
+	assert.equal(maskedText("\x1b[200~sk-\x07Key\x1b[201~"), "sk-Key");
+	assert.equal(maskedText("\x1b[A"), "");
 });
 
 // @lat: [[lat.md/proper-llm-router/tests#Verification#Non-CPA config fixture]]
