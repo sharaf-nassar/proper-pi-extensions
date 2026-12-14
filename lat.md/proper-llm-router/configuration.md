@@ -119,7 +119,7 @@ Judge effort and session thinking use related but different controls.
 
 Pinned commands can select `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`, plus a choice that leaves the session default unchanged. They can also select `ultra` when the chosen model explicitly maps that level. The judge-effort picker remains `minimal` through `xhigh` plus `none`; it omits `off`, `max`, and `ultra`.
 
-A non-null judge effort is sent through Pi's provider-specific raw request options: Responses and Chat use `reasoningEffort` plus the `reasoning` field that `streamSimple`-only providers such as CLIProxyAPI read, Anthropic uses adaptive effort or a compatible thinking budget, Bedrock keeps `reasoning`, and Google uses its thinking object. A pin effort is passed to pi after the final model switch. Pi clamps a saved `ultra` pin to the final model's highest available level if quota swapping or later catalog changes select a model without `ultra` support.
+A non-null judge effort is sent through Pi's provider-specific raw request options: Responses and Chat use `reasoningEffort` plus the `reasoning` field that `streamSimple`-only providers such as CLIProxyAPI read, Anthropic uses adaptive effort or a compatible thinking budget, Bedrock keeps `reasoning`, and Google uses its thinking object, or a bare thinking level on the Interactions API. A pin effort is passed to pi after the final model switch. Pi clamps a saved `ultra` pin to the final model's highest available level if quota swapping or later catalog changes select a model without `ultra` support.
 
 ## Management key handling
 

@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import {
 	type AnthropicOptions as AnthropicMessagesOptions,
 	type Context,
+	clampThinkingLevel,
 	hasApi,
 	type ThinkingLevel as PiThinkingLevel,
 } from "@earendil-works/pi-ai";
@@ -300,14 +301,16 @@ function clampMaxTokensToContext(
 function resolveGoogleThinkingLevel(
 	model: RegistryModel,
 	level: PiThinkingLevel,
-) {
+): "minimal" | "low" | "medium" | "high" | "xhigh" {
 	const mapped = model.thinkingLevelMap?.[level];
 	const value = typeof mapped === "string" ? mapped.toLowerCase() : level;
 	if (
 		value === "minimal" ||
 		value === "low" ||
 		value === "medium" ||
-		value === "high"
+		value === "high" ||
+		// Gemini 4 Hydrogen and Neon; every other family tops out at high.
+		value === "xhigh"
 	)
 		return value;
 	throw new Error(
@@ -417,13 +420,33 @@ export function completionOptions(
 			},
 		};
 	}
+	if (hasApi(model, "google-interactions")) {
+		// The Interactions API (Google AI Ultra plan, Pi 1.9.0) takes the level
+		// itself. Its models cannot turn thinking off, so no effort clamps to
+		// the lowest level the model supports.
+		const level = clampThinkingLevel(model, effort ?? "off");
+		if (level === "off") return options;
+		return {
+			...options,
+			maxTokens: clampMaxTokensToContext(
+				model,
+				context,
+				adjustMaxTokensForThinking(options.maxTokens, model.maxTokens, level)
+					.maxTokens,
+			),
+			thinkingLevel: resolveGoogleThinkingLevel(model, level),
+		};
+	}
 	if (hasApi(model, "google-generative-ai") || hasApi(model, "google-vertex")) {
-		if (!effort) return { ...options, thinking: { enabled: false } };
-		const resolved = resolveGoogleThinkingLevel(model, effort);
+		// Raw requests skip Pi's clamp, so a level the model lacks (max on every
+		// Gemini, minimal on Gemini 4) moves to the nearest one it has.
+		const level = effort ? clampThinkingLevel(model, effort) : "off";
+		if (level === "off") return { ...options, thinking: { enabled: false } };
+		const resolved = resolveGoogleThinkingLevel(model, level);
 		const adjusted = adjustMaxTokensForThinking(
 			options.maxTokens,
 			model.maxTokens,
-			effort,
+			level,
 		);
 		options.maxTokens = clampMaxTokensToContext(
 			model,
@@ -437,6 +460,8 @@ export function completionOptions(
 			pro ||
 			gemma ||
 			/gemini-3(?:\.\d+)?-flash/.test(id) ||
+			// Gemini 4 and later take discrete levels too, as Pi's own mapping does.
+			/gemini-(?:[4-9]|[1-9]\d)/.test(id) ||
 			id === "gemini-flash-latest" ||
 			id === "gemini-flash-lite-latest"
 		) {
@@ -454,6 +479,7 @@ export function completionOptions(
 								low: "LOW",
 								medium: "MEDIUM",
 								high: "HIGH",
+								xhigh: "XHIGH",
 							} as const
 						)[resolved];
 			return { ...options, thinking: { enabled: true, level } };
@@ -464,7 +490,8 @@ export function completionOptions(
 					low: 2048,
 					medium: 8192,
 					high: id.includes("pro") ? 32768 : 24576,
-				}[resolved]
+					// Budgets stop at high, as in Pi's own mapping.
+				}[resolved === "xhigh" ? "high" : resolved]
 			: -1;
 		if (budgetTokens > 0) {
 			options.maxTokens = clampMaxTokensToContext(

@@ -74,6 +74,7 @@ import { fileURLToPath } from "node:url";
 import {
 	type AnthropicEffort,
 	type Context,
+	clampThinkingLevel,
 	hasApi,
 	type Model,
 	type ThinkingLevel as PiThinkingLevel,
@@ -1163,7 +1164,9 @@ function resolveGoogleThinkingLevel(
 		value === "minimal" ||
 		value === "low" ||
 		value === "medium" ||
-		value === "high"
+		value === "high" ||
+		// Gemini 4 Hydrogen and Neon; every other family tops out at high.
+		value === "xhigh"
 	)
 		return value;
 	throw new Error(
@@ -1254,7 +1257,11 @@ function googleThinkingOptions(model: RegistryModel, effort: string) {
 		effort === "max"
 			? effort
 			: "high";
-	const resolved = resolveGoogleThinkingLevel(model, level);
+	// Raw requests skip Pi's clamp, so a level the model lacks (max on every
+	// Gemini, minimal on Gemini 4) moves to the nearest one it has.
+	const clamped = clampThinkingLevel(model, level);
+	if (clamped === "off") return undefined;
+	const resolved = resolveGoogleThinkingLevel(model, clamped);
 	const id = model.id.toLowerCase();
 	const pro = /gemini-3(?:\.\d+)?-pro/.test(id);
 	const gemma = /gemma-?4/.test(id);
@@ -1283,6 +1290,7 @@ function googleThinkingOptions(model: RegistryModel, effort: string) {
 								low: "LOW",
 								medium: "MEDIUM",
 								high: "HIGH",
+								xhigh: "XHIGH",
 							} as const
 						)[resolved],
 		};
@@ -1295,7 +1303,8 @@ function googleThinkingOptions(model: RegistryModel, effort: string) {
 					low: 2048,
 					medium: 8192,
 					high: id.includes("pro") ? 32768 : 24576,
-				}[resolved]
+					// Budgets stop at high, as in Pi's own mapping.
+				}[resolved === "xhigh" ? "high" : resolved]
 			: -1,
 	};
 }
@@ -1389,20 +1398,27 @@ function registryJudgeRunner(
 				});
 			} else if (
 				model.api === "google-generative-ai" ||
-				model.api === "google-vertex"
+				model.api === "google-vertex" ||
+				model.api === "google-interactions"
 			) {
+				// Undefined for a model without thinking: nothing to request.
 				const thinking = googleThinkingOptions(model, cfg.judge.effort);
-				options.thinking = thinking;
+				const budget = thinking?.budgetTokens;
+				// The Interactions API (Google AI Ultra plan, Pi 1.9.0) takes the
+				// level itself and has no thinking object or token budget.
+				if (model.api === "google-interactions")
+					options.thinkingLevel = thinking?.level?.toLowerCase();
+				else options.thinking = thinking;
 				// Thinking shares Google's output ceiling with the final tool call.
-				const budget = thinking.budgetTokens;
-				options.maxTokens = clampMaxTokensToContext(
-					model,
-					context,
-					Math.min(
-						model.maxTokens,
-						(budget && budget > 0 ? budget : 8192) + 1024,
-					),
-				);
+				if (thinking)
+					options.maxTokens = clampMaxTokensToContext(
+						model,
+						context,
+						Math.min(
+							model.maxTokens,
+							(budget && budget > 0 ? budget : 8192) + 1024,
+						),
+					);
 				if (budget && budget > 0 && Number(options.maxTokens) < budget + 1024)
 					throw new Error(
 						"not enough token capacity for Google judge thinking and a verdict",
@@ -1434,7 +1450,8 @@ function registryJudgeRunner(
 				: { type: "tool", name: "route_model" };
 		} else if (
 			model.api === "google-generative-ai" ||
-			model.api === "google-vertex"
+			model.api === "google-vertex" ||
+			model.api === "google-interactions"
 		) {
 			options.toolChoice = "any";
 		} else if (model.api.endsWith("codex-responses")) {

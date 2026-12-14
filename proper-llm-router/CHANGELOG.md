@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.5]
+
+Models from the Google AI Ultra plan can serve as the judge. The package is tested against Pi 1.10.0.
+
+### Improvements
+
+- **Google AI Ultra plan models as the judge** - A judge model from the `google-ai-ultra` provider that Pi 1.9.0 adds now receives the configured judge effort and is required to answer through the routing tool. Before, the request carried no effort and a tool setting written for a different API.
+
+### Fixes
+
+- **`xhigh` and `max` judge effort on Google models** - A Google judge model with `"effort": "xhigh"` or `"max"` no longer fails with "Unsupported Google thinking level mapping" and falls back. An effort the model does not have now uses the nearest level it supports: `max` runs at `xhigh` on Gemini 4 Hydrogen and Neon and at `high` on other models, and `minimal` runs at `low` on Gemini 4.
+
 ## [1.1.4]
 
 Judge spend now counts toward Pi's session cost, and the masked management-key prompt keeps shifted characters. The package is tested against Pi 1.8.0.

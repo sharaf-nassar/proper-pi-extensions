@@ -373,6 +373,8 @@ export default function (pi: ExtensionAPI) {
 	// re-registering on every session_start would leave one live provider per
 	// session load. Register the model sort exactly once.
 	let autocompleteInstalled = false;
+	// The provider outlives the session that registered it; read models here.
+	let autocompleteCtx: ExtensionContext | undefined;
 	let removePromptJump: (() => void) | undefined;
 	let settings: SettingsController | undefined;
 	let removeEditorMouseGuard: (() => void) | undefined;
@@ -763,6 +765,7 @@ export default function (pi: ExtensionAPI) {
 		transcriptCleanup = undefined;
 		activeEditor = undefined;
 		activeTui = undefined;
+		autocompleteCtx = undefined;
 		submittedPrompt = undefined;
 		pendingPrompt = undefined;
 		restoreRequest = undefined;
@@ -817,10 +820,15 @@ export default function (pi: ExtensionAPI) {
 			ctx.ui.setEditorText(promptText);
 			return undefined;
 		});
+		autocompleteCtx = ctx;
 		if (!autocompleteInstalled) {
 			autocompleteInstalled = true;
 			ctx.ui.addAutocompleteProvider?.((current) =>
-				sortModelAutocompleteDescending(current, () => pi.getThinkingLevel?.()),
+				sortModelAutocompleteDescending(
+					current,
+					() => pi.getThinkingLevel?.(),
+					() => autocompleteCtx?.modelRegistry.getAvailable() ?? [],
+				),
 			);
 		}
 

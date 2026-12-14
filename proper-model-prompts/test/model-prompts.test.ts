@@ -654,6 +654,10 @@ test("a real session sends each model only its own prompts", async (t) => {
 	assert.equal(gpt.model, "gpt-6-sol");
 	assert.ok(gpt.head.startsWith(`GPT-PREPEND\n\n${PREAMBLE}`));
 	assert.equal(gpt.prompt, gpt.head, "one leading prompt, no stale deltas");
+	assert.ok(
+		!gpt.prompt.includes("claude-opus-5"),
+		"a replacement names the model it is sent to, not the previous one",
+	);
 	assert.ok(gpt.prompt.endsWith(block("ALL-APPEND")));
 	assert.ok(!gpt.prompt.includes("CLAUDE-APPEND"));
 	assert.equal(

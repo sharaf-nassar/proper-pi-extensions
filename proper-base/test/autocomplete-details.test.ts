@@ -408,6 +408,7 @@ test("model autocomplete sorts names descending and submits immediately", async 
 		render: () => ["editor"],
 	};
 	const model = { provider: "cliproxyapi", id: "gpt-5.6-sol" };
+	const available: Array<typeof model & { rank?: number }> = [model];
 	const applied: Array<string> = [];
 
 	properBase({
@@ -431,7 +432,7 @@ test("model autocomplete sorts names descending and submits immediately", async 
 			{
 				cwd,
 				scopedModels: [],
-				modelRegistry: { getAvailable: () => [model] },
+				modelRegistry: { getAvailable: () => available },
 				sessionManager: {
 					getBranch: () => [],
 					getSessionFile: () => undefined,
@@ -556,6 +557,15 @@ test("model autocomplete sorts names descending and submits immediately", async 
 			sorted.items.map((item: { label: string }) => item.label),
 			["gpt-5.6", "gpt-5.4", "claude-sonnet-5"],
 		);
+
+		// A model its provider ranks as a second choice goes below the rest.
+		available.push({ provider: "cliproxyapi", id: "gpt-5.6", rank: 1 });
+		const ranked = await provider.getSuggestions(["/model "], 0, 7, options);
+		assert.deepEqual(
+			ranked.items.map((item: { label: string }) => item.label),
+			["gpt-5.4", "claude-sonnet-5", "gpt-5.6"],
+		);
+		available.pop();
 
 		const filtered = await provider.getSuggestions(
 			["/model opu"],

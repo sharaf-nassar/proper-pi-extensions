@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.5]
+
+Models from the Google AI Ultra plan honor the configured effort. The package is tested against Pi 1.10.0.
+
+### Improvements
+
+- **Google AI Ultra plan models for rewriting** - A rewrite model from the `google-ai-ultra` provider that Pi 1.9.0 adds now receives the configured `effort`. Before, the effort was dropped and the model used its default thinking. These models cannot turn thinking off, so `"effort": null` uses the lowest level the model supports.
+
+### Fixes
+
+- **`xhigh` and `max` effort on Google models** - A Google rewrite model with `"effort": "xhigh"` or `"max"` no longer fails with "Unsupported Google thinking level mapping". An effort the model does not have now uses the nearest level it supports: `max` runs at `xhigh` on Gemini 4 Hydrogen and Neon and at `high` on other models, and `minimal` runs at `low` on Gemini 4.
+- **Effort on Gemini 4 models** - Gemini 4 models on the `google` and `google-vertex` providers now receive the configured `effort` as a thinking level. Before, they were left to choose their own thinking amount.
+
 ## [1.0.4]
 
 Rewrite spend now counts toward Pi's session cost. The package is tested against Pi 1.8.0.

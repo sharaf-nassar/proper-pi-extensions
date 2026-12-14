@@ -66,7 +66,7 @@ A real AgentSession with a recording provider sends each model only its own prom
 
 The fixture uses an in-memory credential store, so creating its model runtime neither reads nor creates the user's `auth.json`.
 
-The transcript records the appended section under a replacement too.
+The transcript records the appended section under a replacement too. After a switch to a model with a prepended prompt, the replacement must not name the previous model.
 
 The same fixture covers a double-loaded extension inserting each prompt and reporting each error once, configuration edits applying on the next prompt, broken configuration reported once and applying nothing, and composition with a replacing extension and a section-adding extension in both load orders. It also pins the documented limit: a later section-adding extension that ignores replaced prompts loses its section while a prepend applies.
 

@@ -7,6 +7,7 @@ import { normalizeContext } from "@earendil-works/pi-ai";
 import { stream as anthropicStream } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { stream as bedrockStream } from "@earendil-works/pi-ai/api/bedrock-converse-stream";
 import { stream as googleStream } from "@earendil-works/pi-ai/api/google-generative-ai";
+import { stream as googleInteractionsStream } from "@earendil-works/pi-ai/api/google-interactions";
 import { stream as openAICompletionsStream } from "@earendil-works/pi-ai/api/openai-completions";
 import { stream as openAIResponsesStream } from "@earendil-works/pi-ai/api/openai-responses";
 
@@ -48,7 +49,7 @@ const baseModel = {
 	compat: { supportsStrictMode: true },
 };
 
-async function judgePayload(model: any): Promise<unknown[]> {
+async function judgePayload(model: any, effort = "medium"): Promise<unknown[]> {
 	let inputHandler:
 		| ((event: any, ctx: any) => Promise<{ action: string }>)
 		| undefined;
@@ -73,7 +74,7 @@ async function judgePayload(model: any): Promise<unknown[]> {
 		judge: {
 			...defaults.judge,
 			model: `${model.provider}/${model.id}`,
-			effort: "medium",
+			effort,
 		},
 		fallbackModel: `${model.provider}/${model.id}`,
 	});
@@ -91,11 +92,13 @@ async function judgePayload(model: any): Promise<unknown[]> {
 							? anthropicStream
 							: requestModel.api === "google-generative-ai"
 								? googleStream
-								: requestModel.api === "bedrock-converse-stream"
-									? bedrockStream
-									: requestModel.api === "openai-completions"
-										? openAICompletionsStream
-										: openAIResponsesStream;
+								: requestModel.api === "google-interactions"
+									? googleInteractionsStream
+									: requestModel.api === "bedrock-converse-stream"
+										? bedrockStream
+										: requestModel.api === "openai-completions"
+											? openAICompletionsStream
+											: openAIResponsesStream;
 					const response = await stream(
 						requestModel,
 						normalizeContext(context),
@@ -104,6 +107,10 @@ async function judgePayload(model: any): Promise<unknown[]> {
 							apiKey: "test-key",
 							region: "us-east-1",
 							bearerToken: "offline-test",
+							// Pi's provider auth sets this header for the Interactions API.
+							...(requestModel.api === "google-interactions"
+								? { headers: { authorization: "Bearer offline-test" } }
+								: {}),
 							onPayload(payload: unknown) {
 								payloads.push(payload);
 								throw new Error("stop before network");
@@ -220,17 +227,27 @@ test("Bedrock budget thinking uses automatic tools and reserves answer room", as
 });
 
 test("Google judge sends supported raw levels and leaves reasoning headroom", async () => {
-	for (const [id, level] of [
+	for (const [id, level, effort] of [
 		["gemini-3.1-pro-preview", "HIGH"],
 		["gemini-3-flash-preview", "MEDIUM"],
 		["gemini-4-argon", "MEDIUM"],
+		["gemini-4-hydrogen", "XHIGH", "xhigh"],
+		// Unsupported levels clamp to the nearest one the model has.
+		["gemini-4-hydrogen", "XHIGH", "max"],
+		["gemini-3-flash-preview", "HIGH", "max"],
 	]) {
-		const payloads = await judgePayload({
-			...baseModel,
-			provider: "google",
-			id,
-			api: "google-generative-ai",
-		});
+		const payloads = await judgePayload(
+			{
+				...baseModel,
+				provider: "google",
+				id,
+				api: "google-generative-ai",
+				...(id === "gemini-4-hydrogen"
+					? { thinkingLevelMap: { xhigh: "xhigh", max: null } }
+					: {}),
+			},
+			effort,
+		);
 		const payload = payloads[0] as {
 			config: { thinkingConfig: unknown; maxOutputTokens: number };
 		};
@@ -240,6 +257,26 @@ test("Google judge sends supported raw levels and leaves reasoning headroom", as
 		});
 		assert.ok(payload.config.maxOutputTokens >= 9216);
 	}
+});
+
+test("Google AI Ultra judge sends the Interactions level and requires a tool call", async () => {
+	const payloads = await judgePayload({
+		...baseModel,
+		provider: "google-ai-ultra",
+		id: "gemini-4-hydrogen",
+		api: "google-interactions",
+	});
+	const payload = payloads[0] as {
+		tools: Array<{ name: string }>;
+		generation_config: unknown;
+	};
+	assert.ok(payload.tools.some((tool) => tool.name === "route_model"));
+	assert.deepEqual(payload.generation_config, {
+		thinking_level: "medium",
+		thinking_summaries: "auto",
+		max_output_tokens: 9216,
+		tool_choice: "any",
+	});
 });
 
 // @lat: [[lat.md/proper-llm-router/tests#Verification#Provider payload fixtures]]

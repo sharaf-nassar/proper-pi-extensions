@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.5]
+
+Maintenance release for Pi 1.10.0. Compaction and recall behave as in 0.4.4. The package is tested against Pi 1.10.0.
+
 ## [0.4.4]
 
 Failed and cancelled summary attempts now count toward Pi's session cost. The package is tested against Pi 1.8.0.

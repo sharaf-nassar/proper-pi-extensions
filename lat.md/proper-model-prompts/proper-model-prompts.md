@@ -98,6 +98,8 @@ Prompts are chosen once per user prompt, in `before_agent_start`, for the model 
 
 proper-llm-router switches models in the `input` event, which Pi emits before `before_agent_start`, so a routed first message receives the routed model's prompts. `/model` switches apply to the next message. A model change during a run applies from the next prompt.
 
+Pi 1.9.1 names the model in a `model` prompt section, but rendered this event's prompt text from options built before a model switch. A prepended replacement, like pi-subagents' child replacement, then named the previous model. Pi 1.10.0 sets the model before the event, so the package carries no workaround; the live-session fixture fails if that regresses.
+
 Appended sections enter the session transcript like any other section. Without a replacement, providers that accept mid-conversation system messages receive a model switch as Pi's section update after the original opening prompt; others receive a collapsed opening prompt. Replaced prompts always go out as one rebuilt opening message.
 
 ## Subagent children

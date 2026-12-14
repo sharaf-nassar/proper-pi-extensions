@@ -18,7 +18,8 @@ const GLOBAL_KEY = "contextTokens";
 const MAX_INPUT = 922_000;
 const CODEX_MODELS = new Set([
 	// Not probed: OpenAI documents the same 922,000 maximum input for these
-	// four, and Codex's catalog gives them the same 872,000 budget.
+	// five, and Codex's catalog gives them the same 872,000 budget.
+	"gpt-6.3-astra",
 	"gpt-6.2-astra",
 	"gpt-6.2-sol",
 	"gpt-6.1-terra",

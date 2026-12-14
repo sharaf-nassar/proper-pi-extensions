@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.7]
+
+`/tokens max` covers GPT-6.3 Astra, and `/model` suggestions put a provider's second-choice models last. The package is tested against Pi 1.10.0.
+
+### Improvements
+
+- **`/tokens max` for GPT-6.3 Astra** - `/tokens max` raises GPT-6.3 Astra from the 272K window Pi 1.10.0 registers to the 922K input cap, on `openai`, `openai-codex`, and CLIProxyAPI. The cap comes from OpenAI's model page and Codex's catalog; it was not measured against the backend.
+- **Second-choice models last in `/model` suggestions** - Since Pi 1.9.0 a provider can rank duplicate or helper models below its main ones, as llama.cpp does for the cached copy of a preset's model file. The `/model` suggestion list now shows those after every other model instead of mixing them in by name.
+
 ## [0.8.6]
 
 Pi 1.8.0 compatibility release. Reverse history search accepts shifted characters in more terminals. The package is tested against Pi 1.8.0.

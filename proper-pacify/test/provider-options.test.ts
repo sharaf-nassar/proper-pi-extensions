@@ -4,6 +4,7 @@ import { normalizeContext } from "@earendil-works/pi-ai";
 import { stream } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { stream as streamBedrock } from "@earendil-works/pi-ai/api/bedrock-converse-stream";
 import { stream as streamGoogle } from "@earendil-works/pi-ai/api/google-generative-ai";
+import { stream as streamGoogleInteractions } from "@earendil-works/pi-ai/api/google-interactions";
 import { completionOptions, DEFAULTS, pacifyText } from "../pacify.ts";
 
 // @lat: [[proper-pacify/tests#Verification#Provider payload fixture]]
@@ -120,17 +121,26 @@ test("budgeted thinking leaves answer room below the model ceiling", () => {
 });
 
 test("raw Google payloads use model-supported levels or token budgets", async () => {
-	for (const [id, expected] of [
+	for (const [id, expected, effort = DEFAULTS.effort] of [
 		["gemini-3.1-pro-preview", { thinkingLevel: "HIGH" }],
 		["gemini-3-flash-preview", { thinkingLevel: "MEDIUM" }],
 		["gemini-2.5-pro", { thinkingBudget: 8192 }],
+		["gemini-4-hydrogen", { thinkingLevel: "XHIGH" }, "xhigh"],
+		// Unsupported levels clamp to the nearest one the model has.
+		["gemini-4-hydrogen", { thinkingLevel: "XHIGH" }, "max"],
+		["gemini-3-flash-preview", { thinkingLevel: "HIGH" }, "max"],
+		// Budgets stop at high, as in Pi's own mapping.
+		["gemini-2.5-pro", { thinkingBudget: 32768 }, "xhigh"],
 	] as const) {
 		const model: any = {
 			provider: "google",
 			id,
 			api: "google-generative-ai",
 			reasoning: true,
-			maxTokens: 32768,
+			...(id === "gemini-4-hydrogen"
+				? { thinkingLevelMap: { xhigh: "xhigh", max: null } }
+				: {}),
+			maxTokens: 65536,
 			contextWindow: 200000,
 			baseUrl: "https://unused.invalid",
 			input: ["text"],
@@ -143,7 +153,7 @@ test("raw Google payloads use model-supported levels or token budgets", async ()
 		};
 		const options = completionOptions(
 			model,
-			DEFAULTS,
+			{ ...DEFAULTS, effort },
 			new AbortController().signal,
 			context,
 			40,
@@ -163,6 +173,58 @@ test("raw Google payloads use model-supported levels or token budgets", async ()
 			...expected,
 		});
 		assert.ok(payload.config.maxOutputTokens >= 9216);
+	}
+});
+
+test("raw Google AI Ultra payloads carry the effort, or the lowest level without one", async () => {
+	const model: any = {
+		provider: "google-ai-ultra",
+		id: "gemini-4-hydrogen",
+		api: "google-interactions",
+		reasoning: true,
+		thinkingLevelMap: { off: null, minimal: null, xhigh: "xhigh", max: null },
+		maxTokens: 65536,
+		contextWindow: 1048576,
+		baseUrl: "https://unused.invalid",
+		input: ["text"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+	};
+	const context = {
+		messages: [
+			{ role: "user" as const, content: "fix the parser", timestamp: 0 },
+		],
+	};
+	for (const [effort, level, maxTokens] of [
+		["medium", "medium", 9216],
+		[null, "low", 3072],
+	] as const) {
+		const options = completionOptions(
+			model,
+			{ ...DEFAULTS, effort },
+			new AbortController().signal,
+			context,
+			40,
+		);
+		let payload: any;
+		const response = await streamGoogleInteractions(
+			model,
+			normalizeContext(context),
+			{
+				...options,
+				// Pi's provider auth sets this header for the Interactions API.
+				headers: { authorization: "Bearer offline-test" },
+				onPayload(value) {
+					payload = value;
+					throw new Error("payload captured before networking");
+				},
+			},
+		).result();
+		assert.match(response.errorMessage ?? "", /payload captured/);
+		assert.deepEqual(payload.generation_config, {
+			thinking_level: level,
+			thinking_summaries: "auto",
+			max_output_tokens: maxTokens,
+		});
 	}
 });
 

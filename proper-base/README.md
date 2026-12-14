@@ -140,7 +140,9 @@ directory to forget all proper-base history.
 - Word and line deletes (Alt+Backspace, Ctrl+W, Ctrl+U, Ctrl+K) refresh an
   open menu instead of leaving suggestions for text that no longer exists.
 - `/model ` results sort by displayed model ID in descending numeric-aware
-  order. Typed terms must all match when strict matches exist.
+  order. Models their provider ranks as second choices, such as llama.cpp's
+  cached copy of a preset, go last. Typed terms must all match when strict
+  matches exist.
 - `/model` takes an optional thinking level after the model name, as in
   `/model anthropic/claude-opus-4 high`. Once the model name carries a
   provider slash, the next word completes against Pi's thinking levels; a
@@ -383,7 +385,7 @@ highlight. Custom replacement footers are not changed.
 
 ## Install
 
-Node 22.19 or newer is required. The package is tested against Pi 1.8.0.
+Node 22.19 or newer is required. The package is tested against Pi 1.10.0.
 
 From npm:
 

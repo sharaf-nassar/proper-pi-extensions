@@ -48,7 +48,7 @@ It asserts that input beginning with either bypass command reaches dispatch untr
 
 ## Dispatch priority fixture
 
-The fixture invokes Pi 1.8.0's actual AgentSession prompt dispatch and ExtensionRunner, with a foreign extension registered first.
+The fixture invokes Pi 1.10.0's actual AgentSession prompt dispatch and ExtensionRunner, with a foreign extension registered first.
 
 Its partial host supplies image settings with auto-resizing disabled, keeping opaque-image identity assertions independent of Pi's image preprocessing.
 
@@ -76,9 +76,9 @@ Two identical rewrites retain different originals despite intervening router-sty
 
 ## Provider payload fixture
 
-The fixture normalizes contexts through Pi's public API, calls its actual Anthropic, Bedrock, and Google serializers, and captures payloads before networking.
+The fixture normalizes contexts through Pi's public API, calls its actual Anthropic, Bedrock, Google, and Google Interactions serializers, and captures payloads before networking.
 
-Adaptive models receive configured effort, older models receive a bounded thinking budget with answer room, explicit off disables thinking where supported, and managed-effort models retain the host's own adaptive policy. Each rewrite makes one completion call. Serialized Anthropic payloads must retain both the system-role declaration and the operative user-turn contract. Bedrock budget thinking and Google's shared output ceiling leave room for the answer; Google family-specific levels use the raw API's uppercase enum values.
+Adaptive models receive configured effort, older models receive a bounded thinking budget with answer room, explicit off disables thinking where supported, and managed-effort models retain the host's own adaptive policy. Each rewrite makes one completion call. Serialized Anthropic payloads must retain both the system-role declaration and the operative user-turn contract. Bedrock budget thinking and Google's shared output ceiling leave room for the answer; Google family-specific levels use the raw API's uppercase enum values, including `XHIGH` for Gemini 4 Hydrogen at `xhigh`, which a 2.5 model receives as its `high` budget, and the clamped level for a `max` effort the model lacks. An Interactions payload carries the configured level with answer room, and the model's lowest supported level when effort is null.
 
 An isolated source-copy fixture uses the host loader's bundled-mode jiti configuration and virtual public modules, without a nearby node_modules tree. Both Pacify and router load successfully, while an unsupported internal pi-ai import is rejected.
 

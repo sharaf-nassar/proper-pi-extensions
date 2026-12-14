@@ -262,9 +262,13 @@ function createAutocompleteDetailBox(theme: DetailTheme) {
 	};
 }
 
+/** A model as the `/model` sort reads it; `rank` is Pi 1.9.0's demotion field. */
+export type RankedModel = { provider: string; id: string; rank?: number };
+
 export function sortModelAutocompleteDescending(
 	current: AutocompleteProvider,
 	thinkingLevel?: () => string | undefined,
+	models?: () => readonly RankedModel[],
 ): AutocompleteProvider {
 	return {
 		...(current.triggerCharacters
@@ -305,10 +309,17 @@ export function sortModelAutocompleteDescending(
 					? strictMatches
 					: suggestions.items;
 
+			// Providers rank second-choice entries, such as llama.cpp's cached
+			// copy of a preset's model file; those go below the rest.
+			const ranks = new Map<string, number>();
+			for (const model of models?.() ?? []) {
+				if (model.rank) ranks.set(`${model.provider}/${model.id}`, model.rank);
+			}
 			return {
 				...suggestions,
 				items: [...items].sort(
 					(a, b) =>
+						(ranks.get(a.value) ?? 0) - (ranks.get(b.value) ?? 0) ||
 						MODEL_ORDER.compare(b.label, a.label) ||
 						b.value.localeCompare(a.value),
 				),

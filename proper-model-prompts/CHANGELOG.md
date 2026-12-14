@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.4]
+
+Maintenance release for Pi 1.10.0. Prompt selection is unchanged from 0.2.3. The package is tested against Pi 1.10.0.
+
+On Pi 1.9.1, a prompt with `"position": "prepend"` can tell a model the name of the model used before a switch, and a routed subagent can be told the name of the model it was started with. Pi 1.10.0 fixes both, so update Pi if you use either.
+
 ## [0.2.3]
 
 Maintenance release for Pi 1.8.0. Prompt selection is unchanged from 0.2.2. The package is tested against Pi 1.8.0.
