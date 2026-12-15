@@ -1,6 +1,6 @@
 {
   "name": "proper-compact",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "Evidence-preserving Pi compaction with bounded summaries and transcript recall",
   "keywords": [
     "pi-package",
