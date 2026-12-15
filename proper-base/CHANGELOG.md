@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.8.7]
+## [0.9.0]
 
 `/tokens max` covers GPT-6.3 Astra, and `/model` suggestions put a provider's second-choice models last. The package is tested against Pi 1.10.0.
 

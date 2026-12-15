@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.1.5]
+## [1.2.0]
 
 Models from the Google AI Ultra plan can serve as the judge. The package is tested against Pi 1.10.0.
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.0.5]
+## [1.1.0]
 
 Models from the Google AI Ultra plan honor the configured effort. The package is tested against Pi 1.10.0.
 
