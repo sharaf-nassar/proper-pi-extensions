@@ -6,7 +6,9 @@ The package uses `node:test` cases across session naming, model-preserving clear
 
 A session integration fixture verifies first-response naming without a second model request.
 
-It proves a fresh unnamed branch receives the title instruction, the streamed metadata marker stays hidden, terminal control characters are removed before `pi.setSessionName()`, and later turns stop receiving the instruction. Separate phases keep naming armed after an aborted response, stop after completed output omits metadata, and prove explicit names or branches with prior assistant output are never renamed.
+Pi's in-memory session manager and OpenAI Responses serializer verify that the entire first request input remains the prefix of the follow-up after naming. The hidden request appears once, outside the system prompt. A forced prompt also stays free of title instructions.
+
+The fixture checks marker hiding and control-character removal before `pi.setSessionName()`. After an abort, a retained request is reused and an abandoned request is supplied again. Completed output without metadata ends capture. Explicit names and branches with prior assistant output are never renamed.
 
 ## Session listing fixtures
 
@@ -242,7 +244,7 @@ It submits through the wrapped editor, captures the accepted user entry, and pre
 
 The proactive-delegation fixture verifies the policy rewrite touches only the explicit-only sentences and stays inert where it does not apply.
 
-Pi's actual `ExtensionRunner` chains the policy handler before a foreign section/tool contributor and the title helper. All contributions survive without setting `forceSystemPrompt`; both explicit-only sentences change while the catalog preflight remains. A session with only the `subagents_enable` loader gets the section and its tool-list line rewritten. Scoped choices deduplicate and omit the placeholder, and explicitly defer to an active router's advertised task-text override without detecting load order. No subagent tool is a no-op, repeated application is idempotent, and an existing opaque replacement retains its exclusions while accepting the new instructions. Config disabling and missing or damaged config defaults remain covered.
+Pi's actual `ExtensionRunner` chains the policy handler before a foreign section/tool contributor and the skill prompt helper. All contributions survive without setting `forceSystemPrompt`; both explicit-only sentences change while the catalog preflight remains. A session with only the `subagents_enable` loader gets the section and its tool-list line rewritten. Scoped choices deduplicate and omit the placeholder, and explicitly defer to an active router's advertised task-text override without detecting load order. No subagent tool is a no-op, repeated application is idempotent, and an existing opaque replacement retains its exclusions while accepting the new instructions. Config disabling and missing or damaged config defaults remain covered.
 
 ## Questionnaire cancellation fixture
 

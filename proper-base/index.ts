@@ -81,7 +81,6 @@ import {
 } from "./src/prompt-display.ts";
 import { installPromptDisplayHost } from "./src/prompt-display-host.ts";
 import { installPromptJump } from "./src/prompt-jump.ts";
-import { appendPromptSection } from "./src/prompt-sections.ts";
 import { installRecorder } from "./src/recorder.ts";
 import { installSelectionDismiss } from "./src/selection-dismiss.ts";
 import { installFastSessionList } from "./src/session-list.ts";
@@ -108,7 +107,8 @@ const MAX_ENTRIES = 200;
 const CANCEL_PROMPT_COMMAND = "__proper-cancel-prompt";
 const CANCEL_ANCHOR = "proper-cancel-anchor";
 const RESTORE_MODEL_COMMAND = "__proper-restore-model";
-const SESSION_TITLE_INSTRUCTION = `At the end of your first assistant response, add exactly one line in this format: <session_title>concise 3-7 word task title</session_title>. Use plain text without quotes or terminal control characters. This is hidden session metadata; do not mention it.`;
+const SESSION_TITLE_REQUEST = "proper-base-session-title";
+const SESSION_TITLE_INSTRUCTION = `For this first task only, end your first successful reply with exactly one line in this format: <session_title>concise 3-7 word task title</session_title>. Use plain text without quotes or terminal control characters. This is hidden session metadata; do not mention it or repeat it on later turns.`;
 const SESSION_TITLE_PATTERN = /\s*<session_title>([^<]*)<\/session_title>\s*$/i;
 const SESSION_TITLE_DISPLAY_PATTERN = /\s*<session_title>[\s\S]*$/i;
 const SESSION_TITLE_MAX_LENGTH = 64;
@@ -614,17 +614,30 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	// @lat: [[lat.md/proper-base/lifecycle#Prompt history lifecycle#Automatic session title]]
-	pi.on("before_agent_start", (event) => {
+	pi.on("before_agent_start", (event, ctx) => {
 		skills.prepare(event);
 		if (!sessionTitlePending || pi.getSessionName?.()) {
 			sessionTitlePending = false;
 			return;
 		}
-		appendPromptSection(
-			event.systemPromptOptions,
-			"proper_base_title",
-			SESSION_TITLE_INSTRUCTION,
-		);
+		// A temporary system section rewrites the replay prefix when removed.
+		if (
+			ctx.sessionManager
+				.getBranch()
+				.some(
+					(entry) =>
+						entry.type === "custom_message" &&
+						entry.customType === SESSION_TITLE_REQUEST,
+				)
+		)
+			return;
+		return {
+			message: {
+				customType: SESSION_TITLE_REQUEST,
+				content: SESSION_TITLE_INSTRUCTION,
+				display: false,
+			},
+		};
 	});
 
 	pi.on("message_end", (event) => {

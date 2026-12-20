@@ -40,7 +40,7 @@ The runtime is split by responsibility.
 - `src/recorder.ts` intercepts editor submission while preserving later handler assignments and repeated installation.
 - `src/session-list.ts` replaces pi's session listing with byte-prefix scans that read only what the `/resume` picker draws, and refills picker search text in the background.
 - `src/store.ts` owns project-key encoding, private JSONL appends, bounded tail reads, and compaction.
-- `src/proactive-delegation.ts` rewrites the two explicit-request-only sentences in mutable prompt fields and adds scoped, router-aware delegation guidance. `src/prompt-sections.ts` composes delegation and title sections without freezing subsequent contributions.
+- `src/proactive-delegation.ts` rewrites the two explicit-request-only sentences in mutable prompt fields and adds scoped, router-aware delegation guidance. `src/prompt-sections.ts` composes delegation and skill sections without freezing subsequent contributions.
 - `src/transient-retry.ts` rewrites CLIProxyAPI transient stream errors into pi's retryable form.
 - `src/context-tokens.ts` holds the hardcoded per-backend OpenAI context maxima and applies the session or global `/tokens` choice to the live session model; see [[lat.md/proper-base/lifecycle#Prompt history lifecycle#Context window scopes]].
 - `src/fast-mode.ts` scopes CLIProxyAPI's priority service tier into a session-only `/fast` and a live cross-session `/fast-global` by owning the final `service_tier` on outgoing requests.

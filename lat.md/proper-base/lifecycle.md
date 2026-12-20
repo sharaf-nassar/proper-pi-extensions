@@ -26,11 +26,13 @@ Two values are deliberately approximate. `modified` uses the entry's write time 
 
 A fresh unnamed session asks the model to summarize the task in its first successful response, then applies that title through Pi's native session-name API.
 
-At `session_start`, proper-base enables title capture only when `pi.getSessionName()` is empty and the active branch has no assistant message. `before_agent_start` adds a `proper_base_title` section requiring a final `<session_title>` marker containing a plain 3–7 word title. Explicit names and resumed or forked branches with prior assistant output are never changed.
+At `session_start`, proper-base enables title capture only when `pi.getSessionName()` is empty and the active branch has no assistant message. Explicit names and resumed or forked branches with prior assistant output are never changed.
+
+`before_agent_start` returns a hidden `proper-base-session-title` custom message asking for a final `<session_title>` marker with a plain 3–7 word title. Pi saves the request alongside the first prompt and replays it in place as user input. Removing a temporary system section instead would change the opening developer message on providers that fold system updates into it, causing OpenAI to drop earlier reasoning with `prefix_mismatch`.
 
 A markdown transformer hides the marker as soon as it appears during streaming. On finalized assistant output, proper-base extracts at most 64 characters, removes C0 and C1 terminal control characters, and calls `pi.setSessionName()`. Pi then refreshes the terminal tab and session selector through its native `session_info_changed` path. The assistant message itself remains intact so provider text or thought signatures are preserved for future turns.
 
-Tool-use responses may defer the marker until the final response in the same agent run. An aborted or failed response leaves naming armed for a retry; a successful final response that omits the marker ends the attempt rather than adding the instruction to later user turns.
+Tool-use responses may defer the marker until the final response in the same agent run. An aborted or failed response leaves naming armed for a retry. A retry reuses the request if it survives on the active branch. Cancelling and branching away from the prompt lets the next attempt supply a new request. A successful final response without the marker ends the attempt.
 
 ## Model-preserving clear
 

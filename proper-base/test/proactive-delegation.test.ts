@@ -41,8 +41,8 @@ test("rewrites policy fields without freezing later prompt composition", async (
 		event.systemPromptOptions.selectedTools.push("read");
 		appendPromptSection(
 			event.systemPromptOptions,
-			"proper_base_title",
-			"TITLE_RULE",
+			"proper_base_skills",
+			"SKILL_RULE",
 		);
 	};
 	const runner = new ExtensionRunner(
@@ -62,7 +62,7 @@ test("rewrites policy fields without freezing later prompt composition", async (
 	const prompt = buildSystemPrompt(result.systemPromptOptions);
 	assert.equal(result.systemPromptOptions.forceSystemPrompt, undefined);
 	assert.match(prompt, /IMPORTANT_LATER_RULE/);
-	assert.match(prompt, /TITLE_RULE/);
+	assert.match(prompt, /SKILL_RULE/);
 	assert.match(prompt, /Delegate to subagents proactively/);
 	assert.match(prompt, /Before execution, call subagent/);
 	assert.doesNotMatch(prompt, /only when delegation is needed/);
@@ -124,10 +124,10 @@ test("prior opaque replacements remain explicit, without resurrecting excluded d
 	state.forceSystemPrompt =
 		"Only this prompt. Use subagent only when delegation is needed.";
 	applyProactiveDelegation(state, true);
-	appendPromptSection(state, "proper_base_title", "TITLE_RULE");
+	appendPromptSection(state, "proper_base_skills", "SKILL_RULE");
 	const prompt = buildSystemPrompt(state);
 	assert.match(prompt, /^Only this prompt\./);
-	assert.match(prompt, /TITLE_RULE/);
+	assert.match(prompt, /SKILL_RULE/);
 	assert.ok(prompt.includes(PROACTIVE_DELEGATION_TEXT));
 	assert.doesNotMatch(prompt, /advertised_subagents/);
 });
