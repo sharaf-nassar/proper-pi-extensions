@@ -1,6 +1,6 @@
 {
   "name": "proper-flow",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Beads workflow bundle: prompt templates, formulas, and the implementation rail for triage, investigation, specification, and implementation",
   "keywords": [
     "pi-package",
