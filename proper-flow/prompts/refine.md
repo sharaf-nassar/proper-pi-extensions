@@ -31,9 +31,9 @@ integration commits. The final Beads audit log still lands through `absorb`.
    - Non-empty `SELECTOR_TEXT` sets `SCOPE_MODE=selected`. Split on commas. If
      there are no commas and every whitespace-delimited token is an exact issue
      id, treat each token as a selector; otherwise treat the text as one title.
-2. Verify `bd`, the `speckit` formula, pi-subagents, and the implementation rail
-   exist. Missing tools or formula files are environment failures; report them
-   instead of inventing substitutes.
+2. Verify `bd`, the `speckit` formula, the implementation rail, and the
+   pi-subagents workflow, status, and reply tools are available. Report missing
+   tools or formula files instead of inventing substitutes.
 3. Acquire one atomic repository refinement lock BEFORE resolving cards. Set
    `REFINE_RUN_ID=refine-<UTC timestamp>-<session suffix>`, resolve the common
    Git directory, and atomically create `<git-common-dir>/refinement.lock` with
@@ -206,10 +206,11 @@ discovered to overlap an active sibling is held until that sibling materializes
 and the held plan can reuse its cards rather than duplicate them.
 
 For each refill batch, make ONE top-level
-`subagent({ workflow: true, async: true })` call with one
-`js workflow` fenced script block in the same reply. Build `items` as a JSON
-literal inside that script, replacing the example below with preassigned
-`{key, task}` records and their complete briefs. Use stable keys from cluster
+`subagent_workflow({ async: true })` call with one
+`js workflow` block in the same reply, with both fences at column one. From
+codemode, pass the source as `script` instead of a reply block. Build `items`
+as a JSON literal inside that script using the preassigned `{key, task}`
+records and their complete briefs. Use stable keys from cluster
 id + attempt, or source id + attempt during reconnaissance. Keep full briefs
 out of `args`, whose entire JSON payload is limited to 16 KiB. The short script
 launches children and returns ordered launch receipts:
@@ -229,7 +230,7 @@ A child `async: true` receipt with `state: "running"` and an exact `runId`
 confirms dispatch; its `ok: false` means it has not completed, not that launch
 failed. Keep `LAUNCHING_CLUSTERS` reserved until the launch workflow's native
 completion notice arrives. Inspect
-`subagent({ action: "status", id: <launch-workflow-id> })` and its returned
+`subagent_status({ id: <launch-workflow-id> })` and its returned
 receipts before moving successful launches to `ACTIVE`. For a missing or failed
 receipt, inspect exact workflow and nested child statuses; do not relaunch
 while a child may still exist. If a child exists, track its exact id and
@@ -247,8 +248,9 @@ Each worker receives one exact cluster, source-id set, and wisp root. It must:
    subagents.
 4. Preserve every dossier citation and research conclusion in the quick
    spec/plan, epic, task design, or acceptance fields.
-5. Stop at each human gate and contact the supervisor with structured gate id,
-   step id, questions, technical decisions, coverage summary, and recommendation.
+5. Stop at each human gate and use `contact_supervisor` with reason
+   `need_decision`. Include the gate id, step id, questions, technical
+   decisions, coverage summary, and recommendation.
    Never answer a human gate itself.
 6. Before `create-beads`, re-read every source, the formula's refreshed scope,
    and any cards materialized by a serialized sibling. In backlog mode, a new P4
@@ -278,9 +280,10 @@ After each launch/refill, inspect exact ACTIVE run ids once for instant
 completion. If none is terminal, yield control: ordinary async child
 completions and supervisor requests wake the parent natively. Do not sleep,
 poll, or use `bg_wait` for these children. On each wake, ignore unrelated
-notices, inspect exact ACTIVE run ids, and retrieve every terminal worker's
-JSON from its run result or saved output. Reconcile its source ids, wisp and
-human gates before releasing its slot. Survey eligible clusters and refill
+notices, inspect exact ACTIVE run ids with
+`subagent_status({ id: <child-run-id> })`, and retrieve every terminal
+worker's JSON from its run result or saved output. Reconcile its source ids,
+wisp and human gates before releasing its slot. Survey eligible clusters and refill
 immediately after terminal clusters are reconciled, without waiting for active
 siblings.
 
@@ -294,10 +297,12 @@ must never select a gate by title or proximity.
 The parent independently runs `bd gate show <gate-id>`, verifies the root and
 step ids, and uses `ask_user_question` for all user input, at most four related
 questions per call. After the user answers, resolve exactly
-`bd gate resolve <gate-id>`, reply to the waiting child with the answers, and
-require it to claim the now-ready step, incorporate the answers, and close the
-step normally. Multiple simultaneous gates remain separate records; never bulk
-resolve or send one cluster's answer to another child.
+`bd gate resolve <gate-id>` and send the answers with
+`subagent_reply({ replyTo, message })`. Use the question id from the notice or
+`subagent_status({})` for `replyTo`, not the child run id or Beads gate id.
+Keep the waiting child ACTIVE. Require it to claim the now-ready step,
+incorporate the answers, and close the step normally. Keep simultaneous gates
+separate; never bulk resolve or send one cluster's answer to another child.
 
 Clarify gates carry product decisions. Technical questions stay with the worker
 unless research found no standard and the choice materially changes product

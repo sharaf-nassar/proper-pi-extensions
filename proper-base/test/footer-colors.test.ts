@@ -4,8 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import {
+	type AgentSession,
+	type ExtensionContext,
+	FooterComponent,
+	initTheme,
+} from "@earendil-works/pi-coding-agent";
+import { stripTerminalSequences, type TUI } from "@earendil-works/pi-tui";
+import { handleBillingResponse } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/billing.js";
 import { KeybindingsManager } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
+import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+import { installFooterColors } from "../src/footer-colors.ts";
 import properBase from "./base-only-fixture.ts";
 
 test("footer layout, colors, and shutdown restoration stay composed", async () => {
@@ -94,12 +103,6 @@ test("footer layout, colors, and shutdown restoration stay composed", async () =
 		sessionManager: {
 			getBranch: () => [],
 			getSessionFile: () => undefined,
-			// Footer colors memoize pi's O(session entries) render against the leaf
-			// id. Context usage derives from the latest assistant usage, so in a
-			// real session it only moves when an entry is appended, a compaction
-			// runs, or the branch changes, all of which move the leaf. Mirror that
-			// here so the stub cannot express a state pi could never produce.
-			getLeafId: () => `leaf-${contextPercent}`,
 		},
 		ui: {
 			getEditorComponent: () => () => editor,
@@ -446,118 +449,86 @@ test("footer shows the fast chip for session-scoped Fast", async () => {
 	}
 });
 
-test("footer memoizes pi's per-frame session scan until the leaf moves", async () => {
-	const cwd = await mkdtemp(join(tmpdir(), "proper-base-footer-cache-"));
-	type SessionHandler = (event: unknown, ctx: any) => void | Promise<void>;
-	let onSessionStart: SessionHandler | undefined;
-	let installedFactory:
-		| ((tui: any, theme: any, keybindings: any) => any)
-		| undefined;
-
-	properBase({
-		on(event: string, handler: SessionHandler) {
-			if (event === "session_start") onSessionStart = handler;
-		},
-		getCommands: () => [],
-	} as unknown as Parameters<typeof properBase>[0]);
-
-	const statsLeft =
-		"\u219110M \u2193261K R114M W2M CH99.5% $115.997 55.5%/1.0M (auto)";
-	const right = "gpt-5.6-sol \u2022 xhigh";
-	// Stands in for pi's FooterComponent.render(), which sums usage across every
-	// session entry and allocates a fresh getEntries() array on each call.
+test("native footer updates Radius billing without rescanning the session", (t) => {
+	initTheme("dark", false);
 	let scans = 0;
-	class FooterComponent {
-		render(width: number) {
-			scans++;
-			const pad = " ".repeat(
-				Math.max(1, width - statsLeft.length - right.length),
-			);
-			return ["~/work/scribe (main)", `${statsLeft}${pad}${right}`];
-		}
-		invalidate() {}
-		dispose() {}
-	}
-
-	const footer = new FooterComponent();
-	const editor = {
-		onSubmit: undefined,
-		addToHistory() {},
-		render: () => ["editor"],
+	let leaf = "first";
+	let model = {
+		provider: "radius",
+		api: "pi-messages",
+		id: "test-model",
+		contextWindow: 272000,
 	};
-	const tui = {
-		children: [{ children: [editor] }, { children: [footer] }],
-		requestRender() {},
-		terminal: { rows: 24 },
-		showOverlay() {
-			return { hide() {} };
+	const session = {
+		get model() {
+			return model;
 		},
-	};
-	const theme = {
-		fg: (_name: string, text: string) => text,
-		getThinkingBorderColor: () => (text: string) => text,
-		getFgAnsi: () => "",
-	};
-	let leafId = "leaf-1";
-	const ctx = {
-		cwd,
-		model: { id: "gpt-5.6-sol" },
-		thinkingLevel: "xhigh",
+		get state() {
+			return { model };
+		},
+		modelRuntime: { isUsingSubscription: () => false },
 		sessionManager: {
-			getBranch: () => [],
-			getSessionFile: () => undefined,
-			getLeafId: () => leafId,
-		},
-		ui: {
-			getEditorComponent: () => () => editor,
-			setEditorComponent: (factory: typeof installedFactory) => {
-				installedFactory = factory;
+			getCwd: () => "/project",
+			getSessionName: () => undefined,
+			getSessionId: () => "session",
+			getLeafId: () => leaf,
+			getEntryCount: () => 0,
+			getEntries() {
+				scans++;
+				return [];
 			},
-			theme,
 		},
+		getContextUsage: () => ({
+			percent: 10,
+			contextWindow: model.contextWindow,
+		}),
+	} as unknown as AgentSession;
+	const footer = new FooterComponent(session, {
+		getAvailableProviderCount: () => 1,
+		getGitBranch: () => null,
+		getExtensionStatuses: () => new Map(),
+		onBranchChange: () => () => {},
+	});
+	installFooterColors(
+		{ children: [footer] } as unknown as TUI,
+		{
+			model,
+			sessionManager: session.sessionManager,
+			ui: { theme },
+		} as unknown as ExtensionContext,
+	);
+	t.after(() => footer.dispose());
+	const response = (pool: string) => {
+		assert.ok(session.model);
+		handleBillingResponse(session, session.model, {
+			status: 200,
+			headers: { "x-radius-credit-pool": pool },
+		});
 	};
-
-	try {
-		await onSessionStart?.({}, ctx);
-		installedFactory?.(
-			tui,
-			{
-				borderColor: (text: string) => text,
-				selectList: { description: (text: string) => text },
-			},
-			new KeybindingsManager(),
-		);
-
-		const first = footer.render(100).map(stripTerminalSequences);
-		const afterFirst = scans;
-		assert.ok(afterFirst > 0);
-
-		// Every keystroke re-renders the footer. Pi's scan must not run again
-		// while the session leaf, model, thinking level, and width all hold.
-		assert.deepEqual(footer.render(100).map(stripTerminalSequences), first);
-		assert.deepEqual(footer.render(100).map(stripTerminalSequences), first);
-		assert.equal(scans, afterFirst);
-
-		// A resize is a new width, so the cached lines must not be reused.
-		footer.render(90);
-		assert.ok(scans > afterFirst);
-
-		// Appending an entry moves the leaf, so totals must be recomputed.
-		const afterResize = scans;
-		leafId = "leaf-2";
-		footer.render(100);
-		assert.ok(scans > afterResize);
-
-		// /tokens swaps the context window without a new entry or model id.
-		const afterLeaf = scans;
-		ctx.model = {
-			id: "gpt-5.6-sol",
-			contextWindow: 922000,
-		} as typeof ctx.model;
-		footer.render(100);
-		assert.ok(scans > afterLeaf);
-	} finally {
-		footer.dispose();
-		await rm(cwd, { recursive: true, force: true });
+	assert.doesNotMatch(footer.render(80).join(""), /\$/);
+	for (const [pool, label] of [
+		["plan", "sub"],
+		["payg", "payg"],
+	] as const) {
+		response(pool);
+		const lines = footer.render(80);
+		const cost = `$0.000 (${label})`;
+		assert.ok(lines[0]?.includes(`\x1b[38;2;202;165;103m${cost}\x1b[39m`));
+		assert.ok(stripTerminalSequences(lines[0] ?? "").endsWith(cost));
+		assert.ok(stripTerminalSequences(lines[1] ?? "").startsWith("10.0%/272k"));
+		assert.deepEqual(footer.render(80), lines);
 	}
+	response("");
+	assert.doesNotMatch(footer.render(80).join(""), /\$|\(payg\)|\(sub\)/);
+	footer.render(90);
+	assert.equal(scans, 1);
+	leaf = "second";
+	footer.render(90);
+	assert.equal(scans, 2);
+	// /tokens replaces the limits model without moving the leaf.
+	model = { ...model, contextWindow: 922000 };
+	assert.ok(
+		stripTerminalSequences(footer.render(90)[1] ?? "").includes("10.0%/922k"),
+	);
+	assert.equal(scans, 3);
 });

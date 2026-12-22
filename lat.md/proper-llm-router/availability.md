@@ -4,7 +4,7 @@ Availability comes from Pi's authenticated model registry; the opt-in CPA quota 
 
 ## Registry availability
 
-Every routed prompt reads `ctx.modelRegistry.getAvailable()`, excluding the `llm-router` placeholder provider.
+Every routed prompt reads `ctx.modelRegistry.getAvailable()`, excluding only the `llm-router/auto` placeholder.
 
 That call reports models with valid configured authentication, not live upstream capacity, and providers may serve it from a cached catalogue. Registry availability therefore answers "is this model configured and authenticated", never "does it have quota right now".
 
@@ -36,7 +36,7 @@ An upstream 429 is definitive exhaustion, so that credential contributes 100% ac
 
 An account's effective usage for one arm is the larger of its account-wide usage and that arm's model-specific usage. Claude and Codex accounts are averaged separately. A lane with no parsed accounts cannot block any arms.
 
-Only CPA-backed targets apply this blocked set. A non-CPA model occupying the same semantic slot remains governed by Pi registry availability, not CPA account usage.
+Only CPA-backed targets apply this blocked set. Claude overrides use the target ID's family, so both dotted and dashed 5.6 IDs obey the same Opus or Sonnet window as 5.5 even when occupying a GPT slot. A non-CPA model occupying the same semantic slot remains governed by Pi registry availability, not CPA account usage.
 
 This is lane averaging, not a minimum-free-account rule. Two accounts at 100% and 80% produce 90%; they are blocked at an 85% threshold and allowed at 95%.
 

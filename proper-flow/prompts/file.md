@@ -5,11 +5,9 @@ argument-hint: <bug description, error message, or issue reference>
 
 Investigate and file beads for: $ARGUMENTS
 
-This is the high-judgment investigation seat. llm-router routes the session
-automatically; when the bug warrants pinning the strongest arm, invoke as
-`/file [[llm-router: fable]] <bug>` — the router strips the marker before
-this template expands. The fix work itself will be done later by
-/implement-ready workers, each routed per task.
+When proper-llm-router is routing, a configured `/file` command pin takes
+precedence over any inline model sentinel. Later `/implement-ready` workers
+are routed separately for their own tasks.
 You run ALL bd commands yourself — the user never touches the bd CLI.
 Whenever this workflow needs input from the user, call the
 `ask_user_question` tool instead of asking in plain text. Group related

@@ -1,15 +1,22 @@
 import assert from "node:assert/strict";
 import {
+	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	statSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import {
+	ModelRegistry,
+	ModelRuntime,
+	SessionManager,
+} from "@earendil-works/pi-coding-agent";
 
 const originalHome = process.env.HOME;
 const testHome = mkdtempSync(join(tmpdir(), "proper-llm-router-test-"));
@@ -137,6 +144,89 @@ test("virtual placeholder dispatches stray requests to the fallback", () => {
 	assert.throws(() => auto.route(request, ctx([])), /fallback gpt-6\.1-sol/);
 });
 
+test("profile selection after import isolates router reads and writes", () => {
+	const home = join(testHome, ".pi", "agent");
+	const profile = join(testHome, "alternate profile");
+	mkdirSync(home, { recursive: true });
+	mkdirSync(profile);
+	const original = join(home, "llm-router.json");
+	writeFileSync(original, '{"fallbackModel":"home"}');
+	try {
+		process.env.PI_CODING_AGENT_DIR = profile;
+		assert.notEqual(loadConfig().fallbackModel, "home");
+		saveConfig({ ...loadConfig(), fallbackModel: "alternate" });
+		assert.equal(loadConfig().fallbackModel, "alternate");
+		assert.equal(loadConfig(original).fallbackModel, "home");
+		if (process.platform !== "win32") {
+			assert.equal(statSync(join(profile, "llm-router.json")).mode & 0o077, 0);
+		}
+	} finally {
+		delete process.env.PI_CODING_AGENT_DIR;
+		rmSync(original);
+	}
+});
+
+test("profile writes never replace a dangling settings symlink", (t) => {
+	if (process.platform === "win32") return;
+	const profile = join(testHome, "linked");
+	mkdirSync(profile);
+	process.env.PI_CODING_AGENT_DIR = profile;
+	t.after(() => {
+		delete process.env.PI_CODING_AGENT_DIR;
+	});
+	const file = join(profile, "llm-router.json");
+	const target = join(profile, "external.json");
+	symlinkSync(target, file);
+	assert.throws(() => saveConfig(loadConfig()), { code: "ENOENT" });
+	assert.ok(lstatSync(file).isSymbolicLink());
+	writeFileSync(target, "{}");
+	saveConfig({ ...loadConfig(), enabled: false });
+	assert.ok(lstatSync(file).isSymbolicLink());
+	assert.equal(loadConfig(target).enabled, false);
+});
+
+test("migration preserves non-chat auto models and their provider settings", () => {
+	const file = join(testHome, "typed-models.json");
+	const models = [
+		{
+			type: "classifier",
+			id: "auto",
+			api: "typesafe-system-one",
+			contextWindow: 32768,
+		},
+		{ type: "image", id: "auto", api: "openrouter-images" },
+		{ id: "other" },
+	];
+	const provider = { baseUrl: "https://example.invalid", models };
+	const original = { providers: { "llm-router": provider } };
+	writeFileSync(file, JSON.stringify(original));
+	assert.equal(removeLegacyPlaceholder(file), false);
+	assert.equal(readFileSync(file, "utf8"), JSON.stringify(original));
+	for (const legacy of [{ id: "auto" }, { id: "auto", type: "chat" }]) {
+		writeFileSync(
+			file,
+			JSON.stringify({
+				providers: {
+					"llm-router": { ...provider, models: [legacy, ...models] },
+				},
+			}),
+		);
+		assert.equal(removeLegacyPlaceholder(file), true);
+		assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), original);
+	}
+	const settings = { classifierModelOverrides: { auto: { name: "decision" } } };
+	writeFileSync(
+		file,
+		JSON.stringify({
+			providers: { "llm-router": { ...settings, models: [{ id: "auto" }] } },
+		}),
+	);
+	assert.equal(removeLegacyPlaceholder(file), true);
+	assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
+		providers: { "llm-router": settings },
+	});
+});
+
 // @lat: [[lat.md/proper-llm-router/tests#Verification#Legacy placeholder migration]]
 test("legacy models.json placeholder is removed before registration", async () => {
 	const agentDir = join(testHome, ".pi", "agent");
@@ -200,8 +290,92 @@ test("legacy models.json placeholder is removed before registration", async () =
 	]);
 	assert.equal(registered.length, 1);
 	assert.deepEqual(switched, [virtual]);
-	assert.match(notices[0] ?? "", /removed the obsolete llm-router provider/);
+	assert.match(
+		notices[0] ?? "",
+		/removed the obsolete llm-router\/auto chat model/,
+	);
 	rmSync(file);
+});
+
+test("Pi keeps typed models and reports an unauthenticated shared provider after migration", async (t) => {
+	const profile = join(testHome, "mixed");
+	mkdirSync(profile);
+	process.env.PI_CODING_AGENT_DIR = profile;
+	t.after(() => {
+		delete process.env.PI_CODING_AGENT_DIR;
+	});
+	const modelsPath = join(profile, "models.json");
+	for (const authenticated of [false, true]) {
+		writeFileSync(
+			modelsPath,
+			JSON.stringify({
+				providers: {
+					"llm-router": {
+						baseUrl: "https://example.invalid/v1",
+						api: "openai-completions",
+						...(authenticated ? { apiKey: "offline" } : {}),
+						models: [
+							{ id: "auto" },
+							{
+								type: "classifier",
+								id: "auto",
+								api: "typesafe-system-one",
+								contextWindow: 32768,
+							},
+						],
+					},
+				},
+			}),
+		);
+		const runtime = await ModelRuntime.create({
+			refreshOnCreate: false,
+			modelsPath,
+		});
+		try {
+			const registry = new ModelRegistry(runtime);
+			const old = registry.find("llm-router", "auto");
+			assert.equal(old?.api, "openai-completions");
+			let start: any;
+			let selected: string | undefined;
+			const errors: string[] = [];
+			llmRouter({
+				on(name: string, handler: any) {
+					if (name === "session_start") start = handler;
+				},
+				registerCommand() {},
+				registerVirtualModel(def: any) {
+					runtime.registerVirtualModel(def);
+				},
+				async setModel(model: any) {
+					if (!registry.hasConfiguredAuth(model)) return false;
+					selected = model.api;
+					return true;
+				},
+			} as unknown as Parameters<typeof llmRouter>[0]);
+			await start(
+				{ reason: "resume" },
+				{
+					model: old,
+					modelRegistry: registry,
+					sessionManager: { getBranch: () => [] },
+					ui: {
+						notify(text: string, level: string) {
+							if (level === "error") errors.push(text);
+						},
+					},
+				},
+			);
+			assert.equal(
+				registry.findOfType("classifier", "llm-router", "auto")?.api,
+				"typesafe-system-one",
+			);
+			assert.equal(selected, authenticated ? "pi-virtual" : undefined);
+			if (authenticated) assert.deepEqual(errors, []);
+			else assert.match(errors.join(""), /llm-router\/auto.*auth/i);
+		} finally {
+			await runtime.dispose();
+		}
+	}
 });
 
 // @lat: [[lat.md/proper-llm-router/tests#Verification#Non-CPA routing fixture]]
@@ -263,7 +437,13 @@ test("first input routes through Pi providers without CPA", async () => {
 				onTerminalInput: undefined,
 			},
 		};
-		await inputHandler({ text: "fix typo in README.md", images: [] }, ctx);
+		const input = { text: "fix typo in README.md", images: [] };
+		await inputHandler(input, {
+			...ctx,
+			model: { provider: "llm-router", id: "other" },
+		});
+		assert.equal(completed, 0);
+		await inputHandler(input, ctx);
 		assert.equal(completed, 1);
 		assert.equal(switched?.provider, "anthropic", notices.join("\n"));
 		assert.equal(switched?.id, "claude-opus-5-5");
@@ -544,6 +724,33 @@ test("config UI hides CPA-only controls and JSON fields without CPA", async () =
 		"cpaManagementKeyEnv",
 	]) {
 		assert.equal(key in visible, false, key);
+	}
+
+	const previous = loadConfig();
+	try {
+		saveConfig({ ...previous, cpaManagementKey: "offline-marker" });
+		replies.push("Edit full config (JSON)", "Done");
+		await configHandler("", {
+			hasUI: true,
+			modelRegistry: {
+				getAvailable: () => [{ provider: "cliproxyapi", id: "model" }],
+			},
+			ui: {
+				notify() {},
+				select: async () => replies.shift(),
+				editor: async (_title: string, value: string) => {
+					assert.doesNotMatch(value, /offline-marker/);
+					return JSON.stringify({
+						...JSON.parse(value),
+						fallbackModel: "updated",
+					});
+				},
+			},
+		});
+		assert.equal(loadConfig().fallbackModel, "updated");
+		assert.equal(loadConfig().cpaManagementKey, "offline-marker");
+	} finally {
+		saveConfig(previous);
 	}
 });
 

@@ -47,7 +47,7 @@ test("real Pi session discovers skills, validates the tool schema, and restores 
 		modelsPath: null,
 	});
 	await runtime.setRuntimeApiKey("openai", "test-key");
-	const model = runtime.getModel("openai", "gpt-5");
+	const model = runtime.getModel("openai", "gpt-5.5");
 	assert.ok(model);
 	const manager = SessionManager.inMemory(dir);
 	const loader = new DefaultResourceLoader({
@@ -197,5 +197,10 @@ test("real Pi session discovers skills, validates the tool schema, and restores 
 	await session.prompt("unrelated request");
 	const cleared = JSON.stringify(contexts.at(-1));
 	assert.doesNotMatch(cleared, /ONE_INSTRUCTIONS|TWO_INSTRUCTIONS/);
-	assert.match(cleared, /Currently selected skills: none/);
+	assert.match(cleared, /Historical skill guidance is inactive/);
+	const previous = contexts.at(-1).messages;
+	await session.prompt("/skill:two new request");
+	const resumed = contexts.at(-1).messages;
+	assert.deepEqual(resumed.slice(0, previous.length), previous);
+	assert.equal(JSON.stringify(resumed).split("TWO_INSTRUCTIONS").length - 1, 1);
 });

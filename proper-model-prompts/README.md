@@ -14,7 +14,7 @@ It works in the main session and inside pi-subagents children, where each child
 gets the prompts for its own model. Foreground children need one setting, which
 the extension offers to add for you; see [Subagents](#subagents).
 
-Requires Pi **0.87.0+** and Node **22.19+**.
+Requires Pi **0.87.0+** and Node **22.19+**. Tested with Pi **1.11.0**.
 
 ## Install
 
@@ -144,13 +144,20 @@ its prompt cache stay intact.
 | Models | Modes | What it asks for |
 | --- | --- | --- |
 | Every Claude model (`*claude*`) | all | Read code before answering. Deliver the requested scope and list unrelated issues as follow-ups. Remove its own temporary files, but ask before destructive, hard-to-undo, or shared actions, including deleting files that existed before the task. Back progress claims with tool results. Open the final message with the outcome, in plain sentences. Batch independent tool calls. Don't stop over context limits. |
-| Claude Opus 5 and 5.5 | all | Shorter answers and documents, and one-sentence narration while working. The Opus 5.5 guide says Opus 5's patterns carry over. |
+| Claude Opus 5, 5.5, and 5.6 | all | Shorter answers and documents, and one-sentence narration while working. The Opus 5.5 guide says Opus 5's patterns carry over. |
 | Claude Fable 5 and 5.1, Mythos 5 and 5.1 | all | Act once there is enough information, and recommend rather than survey options. |
 | Claude Fable 5 and 5.1, Mythos 5 and 5.1 | `tui`, `rpc` | Make a requested change, but answer a described problem, a question, or thinking aloud with an assessment and no fix until asked. `print` and `json` runs get the same rule from the unattended block. |
 | Claude Fable 5.1 and Mythos 5.1 | all | Progress updates and a closing recap, surgical file edits, one draft of long deliverables, and literal wording. |
-| Claude Sonnet 5.5 and Haiku 5.5 | all | Keep working until the task is done, then stop and report without starting review rounds or reviewer subagents nobody asked for. Run a real check (tests, type-checker, build, or the changed command) before reporting a code change done, and name any check that could not run. |
-| Every Claude model except Opus 5.5 | `print`, `json` | Finish the task without stopping to ask permission, because nobody is there to answer. A described problem still gets an assessment instead of a fix. |
-| Claude Opus 5.5 | `print`, `json` | Its own guide's version: don't end a turn on a summary that announces the next step, an offer to wait, a list of decisions that block nothing, or a pause to report, and put status notes in the same message as the next tool call. |
+| Claude Sonnet 5.5, Sonnet 5.6, and Haiku 5.5 | all | Keep working until the task is done, then stop and report without starting review rounds or reviewer subagents nobody asked for. Run a real check (tests, type-checker, build, or the changed command) before reporting a code change done, and name any check that could not run. |
+| Every Claude model except Opus 5.5 and 5.6 | `print`, `json` | Finish the task without stopping to ask permission, because nobody is there to answer. A described problem still gets an assessment instead of a fix. |
+| Claude Opus 5.5 and 5.6 | `print`, `json` | The Opus 5.5 guide's version: don't end a turn on a summary that announces the next step, an offer to wait, a list of decisions that block nothing, or a pause to report, and put status notes in the same message as the next tool call. |
+
+Anthropic’s [Opus 5.6 guide](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6)
+says to keep the Opus 5.5 prompts; the [Sonnet 5.6 guide](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6)
+says to run existing prompts first. Both recommend changes only for observed
+behavior. Each model therefore inherits its own predecessor’s prompts, including
+its unattended block. This applies to hyphenated IDs (`claude-opus-5-6`,
+`claude-sonnet-5-6`) and dotted gateway IDs (`claude-opus-5.6`, `claude-sonnet-5.6`).
 
 The exact text is in [`defaults.ts`](./defaults.ts). Other Claude models, such
 as Sonnet 5, Haiku 4.5, and Opus 4.8, get only the first block, plus the
@@ -181,7 +188,7 @@ OpenAI published a starting prompt, the text stays close to it.
 
 | Models | Modes | What it asks for |
 | --- | --- | --- |
-| GPT-6 Astra, GPT-6.1 Sol, GPT-6 Sol, and Luna (`*gpt-6*`) | all | Infer intent and carry the task to completion, treating "can you..." as a request to act. Finish the reviewable work so approval is the last step, without unsolicited warnings or approval flows. Let your instructions override skills, and name the skill or instruction file behind any pause. Skip mirror tests for small reversible changes. Brief updates, continuing after compaction, and a final answer that leads with the outcome. Plain paragraphs without stock phrases. |
+| GPT-6 family, including GPT-6.3 Astra (`*gpt-6*`) | all | Infer intent and carry the task to completion, treating "can you..." as a request to act. Finish the reviewable work so approval is the last step, without unsolicited warnings or approval flows. Let your instructions override skills, and name the skill or instruction file behind any pause. Skip mirror tests for small reversible changes. Brief updates, continuing after compaction, and a final answer that leads with the outcome. Plain paragraphs without stock phrases. |
 | GPT-5.6 Sol, Terra, and Luna (`*gpt-5.6*`) | all | Report on questions, reviews, and diagnoses without changing code. Make requested changes and validate them without asking, but confirm external writes, destructive actions, and scope growth. Preserve uncommitted changes it didn't make. Sparse updates, and answers that lead with the conclusion but keep required facts. |
 | GPT-5.5 (`*gpt-5.5*`) | all | The GPT-5.6 block without its first rule, because Codex tells GPT-5.5 to fix reported problems. |
 | Every model above | `print`, `json` | The general Claude unattended block without its exception for described problems. |
@@ -231,7 +238,9 @@ for its own model, including a model chosen by a router.
 load only the extensions listed in pi-subagents'
 `subagents.defaultSubagentOnlyExtensions` setting. The first time you start
 the terminal UI with pi-subagents installed and this package missing from that
-list, it asks once whether to add itself:
+list, it asks once whether to add itself. It recognizes the `subagent` tool
+that pi-subagents 0.91 exposes at startup, or `subagents_enable` on older
+versions that load the tool on demand:
 
 - **Yes** adds the package directory to the list in the `settings.json` of
   your Pi agent directory (`~/.pi/agent` unless `PI_CODING_AGENT_DIR` is set),

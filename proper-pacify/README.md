@@ -168,7 +168,7 @@ command, a choice such as `A` or `1B 2C`, `yes`, `no`, an alias, a URL, or
 any prompt of at most two words.
 
 Pacification happens before registered command handlers and the input-handler
-chain, regardless of package installation order. Pi 1.10.0 still has no public
+chain, regardless of package installation order. Pi 1.11.0 still has no public
 pre-command hook, so a small compatibility adapter wraps the host's
 `AgentSession.prompt`. Pi still handles dispatch, expansion and queueing.
 Shutdown restores owned adapters and aborts outstanding rewrites; reload
@@ -213,7 +213,8 @@ before and after text.
 
 ## Configuration
 
-Settings live at `~/.pi/agent/pacify.json` and are read before every use.
+Settings live in `pacify.json` in the active Pi agent directory (by default
+`~/.pi/agent/`). Reads and writes follow `--agent-dir` or `PI_CODING_AGENT_DIR`.
 Missing or invalid values use these defaults:
 
 ```json
@@ -230,8 +231,15 @@ Missing or invalid values use these defaults:
 The model can be a `provider/model-id` selected from Pi's authenticated model
 registry or an unqualified exact model ID. The effort menu shows only levels
 supported by that model's `thinkingLevelMap`; `null` means no requested effort.
-Old unsupported values clamp to the model's lowest supported level. Fast mode
-requests the provider's priority service tier when supported.
+For Google Generative AI and Vertex models, Pi 1.11's `compat.thinkingConfig`
+selects a thinking level or a token budget, including for custom model IDs.
+With `level`, Pacify clamps the stored effort to a supported level and sends the
+model's mapped value: `medium` stays `MEDIUM` on Gemini 3.1 Pro. Without this
+metadata Pacify keeps its older model-ID mapping. Google AI Ultra sends a
+lowercase Interactions level; with no requested effort it uses the model's
+lowest supported level. Outside these Google level controls, an unsupported
+stored effort falls back to the lowest supported setting. Fast mode requests
+the provider's priority service tier when supported.
 
 `auto` is `false`, `true`, or a daily window such as
 `{ "start": "22:00", "end": "06:00" }`. Anything else loads as `false`.
@@ -264,7 +272,7 @@ below. Remove any stale direct-file registration so Pi loads one copy.
 ## Development
 
 Use Node 22.19 or newer and Pi 0.99.0 or newer, the first release whose
-prompt preflight reports a dispatch disposition. Tested against Pi 1.10.0;
+prompt preflight reports a dispatch disposition. Tested against Pi 1.11.0;
 development dependencies follow latest Pi releases.
 
 ```bash

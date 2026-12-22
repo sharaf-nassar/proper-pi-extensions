@@ -17,7 +17,7 @@
  * is advertised to the orchestrating LLM via a before_agent_start system
  * prompt suffix (skipped in leaf children, which cannot spawn).
  *
- * Config: ~/.pi/agent/llm-router.json (missing file/keys -> DEFAULTS),
+ * Config: llm-router.json in Pi's agent directory (missing keys use defaults),
  * editable in pi via /llm-router-config (model/effort pickers, JSON
  * editor, live judge test). Re-read on every routed prompt — no restart
  * needed. /llm-router switches the session back to llm-router/auto so
@@ -67,8 +67,8 @@
  * CPA_MANAGEMENT_KEY (per-account usage checks),
  * CPA_SIMULATE_UNAVAILABLE="arm1,arm2" (test hook).
  */
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -116,7 +116,8 @@ export function maskedText(data: string): string {
 
 const PROVIDER = "llm-router";
 const CPA_PROVIDER = "cliproxyapi";
-const CONFIG_PATH = path.join(os.homedir(), ".pi/agent/llm-router.json");
+// Pi applies --agent-dir after module loading.
+const configFile = () => path.join(getAgentDir(), "llm-router.json");
 const EXTENSION_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 export interface JudgeConfig {
@@ -330,7 +331,7 @@ function mergeConfig(user: Record<string, unknown>): Config {
 	} as Config;
 }
 
-export function loadConfig(configPath = CONFIG_PATH): Config {
+export function loadConfig(configPath = configFile()): Config {
 	try {
 		return mergeConfig(JSON.parse(fs.readFileSync(configPath, "utf8")));
 	} catch {
@@ -338,8 +339,25 @@ export function loadConfig(configPath = CONFIG_PATH): Config {
 	}
 }
 
+function writePrivateJson(file: string, value: unknown): void {
+	// Preserve symlinked profiles and never expose partial files or credentials.
+	const target = fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()
+		? fs.realpathSync(file)
+		: file;
+	const tmp = `${target}.${randomUUID()}.tmp`;
+	try {
+		fs.writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, {
+			flag: "wx",
+			mode: 0o600,
+		});
+		fs.renameSync(tmp, target);
+	} finally {
+		fs.rmSync(tmp, { force: true });
+	}
+}
+
 export function saveConfig(cfg: Config): void {
-	fs.writeFileSync(CONFIG_PATH, `${JSON.stringify(cfg, null, 2)}\n`);
+	writePrivateJson(configFile(), cfg);
 }
 
 /** Remove the manual `llm-router/auto` entry that releases before the
@@ -348,7 +366,8 @@ export function saveConfig(cfg: Config): void {
  * JSON are left alone. Returns whether the file changed. */
 // @lat: [[lat.md/proper-llm-router/operations#Installation contract]]
 export function removeLegacyPlaceholder(file: string): boolean {
-	let data: { providers?: Record<string, { models?: { id?: unknown }[] }> };
+	type Provider = { models?: { id?: unknown; type?: unknown }[] };
+	let data: { providers?: Record<string, Provider> };
 	try {
 		data = JSON.parse(fs.readFileSync(file, "utf8"));
 	} catch (error) {
@@ -358,19 +377,21 @@ export function removeLegacyPlaceholder(file: string): boolean {
 	}
 	const provider = data?.providers?.[PROVIDER];
 	const models = provider?.models;
-	if (
-		!provider ||
-		!Array.isArray(models) ||
-		!models.some((m) => m?.id === "auto")
-	)
-		return false;
-	const rest = models.filter((m) => m?.id !== "auto");
+	if (!provider || !Array.isArray(models)) return false;
+	// Pi 1.11 keys models by type AND id. Only a chat entry conflicts.
+	const rest = models.filter(
+		(m) => m?.id !== "auto" || (m.type !== undefined && m.type !== "chat"),
+	);
+	if (rest.length === models.length) return false;
 	if (rest.length) provider.models = rest;
-	else delete data.providers?.[PROVIDER];
-	// Write-then-rename so a crash never leaves a truncated models.json.
-	const tmp = `${file}.llm-router-${process.pid}.tmp`;
-	fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`);
-	fs.renameSync(tmp, file);
+	else if (
+		Object.keys(provider).every((key) =>
+			["baseUrl", "api", "apiKey", "models"].includes(key),
+		)
+	)
+		delete data.providers?.[PROVIDER];
+	else delete provider.models;
+	writePrivateJson(file, data);
 	return true;
 }
 
@@ -477,7 +498,7 @@ function cpaConfigured(models: readonly ModelTarget[]): boolean {
 }
 
 function isArm(value: string): value is Arm {
-	return value in ARMS;
+	return Object.hasOwn(ARMS, value);
 }
 const CLAUDE_ARMS = new Set([
 	"claude-haiku-5-5",
@@ -514,8 +535,8 @@ export const SENTINEL_RE = /\[\[\s*llm-router\s*:\s*([^\]]+?)\s*\]\]/i;
 export function resolveArm(name: string): Arm | null {
 	const normalized = name.trim().toLowerCase().replace(/[\s.]/g, "-");
 	if (isArm(normalized)) return normalized;
-	const successor = RETIRED_ARMS[normalized];
-	if (successor) return successor;
+	if (Object.hasOwn(RETIRED_ARMS, normalized))
+		return RETIRED_ARMS[normalized] ?? null;
 	const hits = (Object.keys(ARMS) as Arm[]).filter(
 		(arm) => arm.includes(normalized) || normalized.includes(arm),
 	);
@@ -1076,7 +1097,11 @@ export async function armAvailability(
 		const target = targets[arm];
 		let ok = Boolean(target);
 		if (target?.provider === CPA_PROVIDER) {
-			const quotaArm = resolveArm(target.id);
+			// CPA reports Claude limits by family, even for newer override IDs.
+			const family = /^claude-(opus|sonnet|haiku|fable)-/i.exec(target.id)?.[1];
+			const quotaArm = family
+				? CLAUDE_MODEL_ARMS[family.toLowerCase()]
+				: resolveArm(target.id);
 			if (quotaArm && overQuota.has(quotaArm)) ok = false;
 		}
 		if (simulated.has(arm)) ok = false;
@@ -1165,7 +1190,6 @@ function resolveGoogleThinkingLevel(
 		value === "low" ||
 		value === "medium" ||
 		value === "high" ||
-		// Gemini 4 Hydrogen and Neon; every other family tops out at high.
 		value === "xhigh"
 	)
 		return value;
@@ -1262,17 +1286,26 @@ function googleThinkingOptions(model: RegistryModel, effort: string) {
 	const clamped = clampThinkingLevel(model, level);
 	if (clamped === "off") return undefined;
 	const resolved = resolveGoogleThinkingLevel(model, clamped);
+	// Interactions always takes a level. Pi 1.11 carries the wire format
+	// for other Google APIs even on unversioned or renamed models.
+	const format = hasApi(model, "google-interactions")
+		? "level"
+		: hasApi(model, "google-generative-ai") || hasApi(model, "google-vertex")
+			? model.compat?.thinkingConfig
+			: undefined;
+	if (format === "level")
+		return { enabled: true, level: resolved.toUpperCase() };
 	const id = model.id.toLowerCase();
 	const pro = /gemini-3(?:\.\d+)?-pro/.test(id);
 	const gemma = /gemma-?4/.test(id);
 	if (
-		pro ||
-		gemma ||
-		/gemini-3(?:\.\d+)?-flash/.test(id) ||
-		// Gemini 4 and later take discrete levels too, as Pi's own mapping does.
-		/gemini-(?:[4-9]|[1-9]\d)/.test(id) ||
-		id === "gemini-flash-latest" ||
-		id === "gemini-flash-lite-latest"
+		format === undefined &&
+		(pro ||
+			gemma ||
+			/gemini-3(?:\.\d+)?-flash/.test(id) ||
+			/gemini(?:-live)?-(?:[4-9]|[1-9]\d)/.test(id) ||
+			id === "gemini-flash-latest" ||
+			id === "gemini-flash-lite-latest")
 	) {
 		return {
 			enabled: true,
@@ -1284,25 +1317,21 @@ function googleThinkingOptions(model: RegistryModel, effort: string) {
 					? resolved === "minimal" || resolved === "low"
 						? "MINIMAL"
 						: "HIGH"
-					: (
-							{
-								minimal: "MINIMAL",
-								low: "LOW",
-								medium: "MEDIUM",
-								high: "HIGH",
-								xhigh: "XHIGH",
-							} as const
-						)[resolved],
+					: resolved.toUpperCase(),
 		};
 	}
+	const budgetId =
+		format === "budget"
+			? (id.match(/2\.5-(?:pro|flash-lite|flash)/)?.[0] ?? "")
+			: id;
 	return {
 		enabled: true,
-		budgetTokens: id.includes("2.5")
+		budgetTokens: budgetId.includes("2.5")
 			? {
-					minimal: id.includes("flash-lite") ? 512 : 128,
+					minimal: budgetId.includes("flash-lite") ? 512 : 128,
 					low: 2048,
 					medium: 8192,
-					high: id.includes("pro") ? 32768 : 24576,
+					high: budgetId.includes("pro") ? 32768 : 24576,
 					// Budgets stop at high, as in Pi's own mapping.
 				}[resolved === "xhigh" ? "high" : resolved]
 			: -1,
@@ -1631,10 +1660,26 @@ export default function (pi: ExtensionAPI) {
 	);
 	if (!legacyRemoved) pi.registerVirtualModel(placeholder);
 
+	function isPlaceholder(model: ModelTarget | undefined): boolean {
+		return model?.provider === PROVIDER && model.id === "auto";
+	}
+
 	function availableModels(ctx: ExtensionContext): RegistryModel[] {
 		return ctx.modelRegistry
 			.getAvailable()
-			.filter((model) => model.provider !== PROVIDER);
+			.filter((model) => !isPlaceholder(model));
+	}
+
+	async function selectPlaceholder(ctx: ExtensionContext): Promise<boolean> {
+		const auto = ctx.modelRegistry.find(PROVIDER, "auto");
+		if (auto && (await pi.setModel(auto))) return true;
+		ctx.ui.notify(
+			auto
+				? "llm-router: cannot select llm-router/auto. Authenticate the shared llm-router provider or move its physical models to a separate provider."
+				: "llm-router: llm-router/auto not found in model registry",
+			"error",
+		);
+		return false;
 	}
 
 	function findTarget(ctx: ExtensionContext, target: ModelTarget | undefined) {
@@ -1678,12 +1723,11 @@ export default function (pi: ExtensionAPI) {
 		models: readonly RegistryModel[],
 		on: boolean,
 	): Promise<void> {
-		const model = on
-			? ctx.modelRegistry.find(PROVIDER, "auto")
-			: ctx.model?.provider === PROVIDER
-				? findConfiguredModel(ctx, cfg.fallbackModel, models)
-				: undefined;
-		if (model) await pi.setModel(model);
+		if (on) await selectPlaceholder(ctx);
+		else if (isPlaceholder(ctx.model)) {
+			const model = findConfiguredModel(ctx, cfg.fallbackModel, models);
+			if (model) await pi.setModel(model);
+		}
 	}
 
 	pi.on("session_start", async (event, ctx) => {
@@ -1695,10 +1739,9 @@ export default function (pi: ExtensionAPI) {
 			});
 			pi.registerVirtualModel(placeholder);
 			// A restored session may still hold the removed physical model.
-			const auto = ctx.modelRegistry.find(PROVIDER, "auto");
-			if (ctx.model?.provider === PROVIDER && auto) await pi.setModel(auto);
+			if (isPlaceholder(ctx.model)) await selectPlaceholder(ctx);
 			ctx.ui.notify(
-				"llm-router: removed the obsolete llm-router provider from models.json",
+				"llm-router: removed the obsolete llm-router/auto chat model from models.json",
 				"info",
 			);
 		}
@@ -1716,10 +1759,7 @@ export default function (pi: ExtensionAPI) {
 			(event.reason === "startup" || event.reason === "new") &&
 			!hasConversation
 		) {
-			if (ctx.model?.provider !== PROVIDER) {
-				const auto = ctx.modelRegistry.find(PROVIDER, "auto");
-				if (auto) await pi.setModel(auto);
-			}
+			if (!isPlaceholder(ctx.model)) await selectPlaceholder(ctx);
 		}
 	});
 
@@ -1762,7 +1802,7 @@ export default function (pi: ExtensionAPI) {
 	// children inherit it. llm-router/auto must never serve a request.
 	pi.on("input", async (event, ctx) => {
 		const cfg = loadConfig();
-		if (ctx.model?.provider !== PROVIDER) return { action: "continue" };
+		if (!isPlaceholder(ctx.model)) return { action: "continue" };
 		if (!event.text.trim() && !event.images?.length)
 			return { action: "continue" };
 
@@ -2049,11 +2089,11 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	function configForEditor(cfg: Config, showCpa: boolean): Partial<Config> {
-		if (showCpa) return cfg;
 		const visible: Partial<Config> = { ...cfg };
+		delete visible.cpaManagementKey;
+		if (showCpa) return visible;
 		delete visible.cpaBase;
 		delete visible.quotaMaxPct;
-		delete visible.cpaManagementKey;
 		delete visible.cpaManagementKeyEnv;
 		return visible;
 	}
@@ -2064,24 +2104,16 @@ export default function (pi: ExtensionAPI) {
 		description:
 			"Switch this session to llm-router/auto (next prompt gets routed)",
 		handler: async (_args: string, ctx: ExtensionContext) => {
-			const auto = ctx.modelRegistry.find(PROVIDER, "auto");
-			if (auto && (await pi.setModel(auto))) {
+			if (await selectPlaceholder(ctx)) {
 				ctx.ui.notify(
-					"llm-router: active — next prompt picks the model",
+					"llm-router: active, next prompt picks the model",
 					"info",
-				);
-			} else {
-				ctx.ui.notify(
-					"llm-router: llm-router/auto not found in model registry",
-					"error",
 				);
 			}
 		},
 	});
 
-	// /llm-router-config: configure the router inside pi. Persists to
-	// CONFIG_PATH; routing re-reads the file per prompt, so changes apply
-	// immediately.
+	// Routing re-reads the active profile on every prompt.
 	pi.registerCommand("llm-router-config", {
 		description:
 			"Configure llm-router: judge provider/model/effort, fallback; test the judge",
@@ -2356,7 +2388,13 @@ export default function (pi: ExtensionAPI) {
 					try {
 						const parsed = JSON.parse(edited);
 						const base = cpaOn ? DEFAULTS : cfg;
-						saveConfig(mergeConfig({ ...base, ...parsed }));
+						saveConfig(
+							mergeConfig({
+								...base,
+								...parsed,
+								cpaManagementKey: cfg.cpaManagementKey,
+							}),
+						);
 						ctx.ui.notify("llm-router: config saved", "info");
 					} catch (e) {
 						ctx.ui.notify(

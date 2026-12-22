@@ -51,5 +51,5 @@ npm run test:subagents   # opt-in; needs the installed pi and pi-subagents
 
 ## Release
 
-Use the root package-scoped release workflow after maintainer bootstrap.
+Use the root package-scoped release workflow.
 Do not install globally, publish, or configure trust as part of development.

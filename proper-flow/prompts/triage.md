@@ -15,8 +15,14 @@ Classify the request, announce the route in ONE line ("Routing: <tier> —
 <reason>"), then follow that flow. If genuinely borderline, ask one question
 with labeled A/B options instead of guessing.
 
+Pi does not expand nested slash commands. For a routed workflow, read the
+named prompt in the `prompts/` directory of the installed proper-flow package
+(see `pi list`). Follow its body in this session with the routed request as
+input. If you cannot locate it, give the user the exact slash command and
+arguments to submit.
+
 1. **Broken behavior** — an error, regression, crash, or observably wrong
-   output → invoke `/file` with the request (root-cause investigation, then
+   output → follow `file.md` with the request (root-cause investigation, then
    fix beads).
 2. **Known concrete work** — you can write verifiable acceptance criteria
    yourself without needing a human decision (chore, small known task,
@@ -29,16 +35,16 @@ Files: <comma-separated repo-relative paths this will touch>" --acceptance="<ver
      `--type=chore` for maintenance.
    - Wire `bd dep add <dependent> <blocker>` only where order genuinely
      matters. Report the id(s), ready for /implement-ready.
-   - Then absorb the beads audit log exactly as /file step 7 does (standalone
-     chore-commit path, staged-index guard included). No learning disposition
-     here — tier 2 is known work, not an investigation.
+   - Then read `file.md` and absorb the beads audit log as its step 7 directs
+     (standalone chore-commit path, staged-index guard included). Tier 2 is known
+     work and needs no learning disposition.
 3. **Card refinement** — the request names one or more existing cards that need
    investigation/planning, or asks to refine all backlog/P4/ponytail-debt work →
-   invoke `/refine` with the card selectors and any worker limit. Invoke it with
-   no card selectors for the whole backlog. Never collapse unrelated cards into
+   follow `refine.md` with the card selectors and any worker limit. Pass no
+   card selectors for the whole backlog. Never collapse unrelated cards into
    one `/spec` run.
 4. **Fuzzy new scope** — a new feature or problem statement needs product
-   answers and an implementation plan but has no source card → invoke `/spec`
+   answers and an implementation plan but has no source card → follow `spec.md`
    with the request (quick depth for plainly small features, full otherwise).
 
 Tie-breakers:

@@ -6,7 +6,7 @@ proper-flow uses one dependency-free Node test for its package and command disco
 
 The fixture verifies Pi receives the intended prompt resource set.
 
-It parses `package.json`, checks that `pi.prompts` exposes `./prompts`, and requires exactly `file.md`, `implement-ready.md`, `refine.md`, `spec.md`, and `triage.md`. Each file must retain `description` and `argument-hint` frontmatter.
+It parses `package.json`, checks that `pi.prompts` exposes `./prompts`, and requires exactly `file.md`, `implement-ready.md`, `refine.md`, `spec.md`, and `triage.md`. Each file must retain `description` and `argument-hint` frontmatter. `/spec` interpolates its input once; `/triage` routes to the installed sibling templates.
 
 ## Questionnaire routing contract
 
@@ -32,7 +32,7 @@ The fixture requires `/implement-ready` to create each P4 debt bead with deferre
 
 The fixture protects `/refine` scope, locking, bounded async refinement, human gates, and audit absorption.
 
-Shared prompt assertions require both rolling pools to use supported workflow launches and native completion wakes, reconcile exact launch and terminal run ids, and omit obsolete wait calls. Selected-source isolation and distinct-epic serialization remain protected.
+Shared prompt assertions require both rolling pools to use supported workflow launches and native completion wakes, reconcile exact launch and terminal run ids, and answer supervisor questions by request id. They reject the former combined launch/status tool calls and obsolete waits. Selected-source isolation and distinct-epic serialization remain protected.
 
 ## Rolling pool contract
 

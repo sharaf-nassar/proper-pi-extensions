@@ -4,10 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { stripTerminalSequences, type TUI } from "@earendil-works/pi-tui";
+import {
+	Editor,
+	stripTerminalSequences,
+	type TUI,
+} from "@earendil-works/pi-tui";
 import { KeybindingsManager } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
 import {
 	installAutocompleteDetails,
+	installModelAutocompleteSubmit,
 	sortModelAutocompleteDescending,
 } from "../src/autocomplete-details.ts";
 import properBase from "./base-only-fixture.ts";
@@ -362,6 +367,57 @@ test("inline slash autocomplete targets only the active command", async () => {
 		editor.showing = false;
 	} finally {
 		await rm(cwd, { recursive: true, force: true });
+	}
+});
+
+test("model searches without a literal match preserve Pi's fuzzy ranking", async () => {
+	const labels = ["claude-opus-5-5", "claude-sonnet-5-5"];
+	const provider = sortModelAutocompleteDescending({
+		async getSuggestions() {
+			return {
+				prefix: "opus55",
+				items: labels.map((label) => ({ value: `openrouter/${label}`, label })),
+			};
+		},
+		applyCompletion: () => assert.fail("unexpected completion"),
+	});
+	const result = await provider.getSuggestions(["/model opus55"], 0, 13, {
+		signal: new AbortController().signal,
+	});
+	assert.deepEqual(
+		result?.items.map((item) => item.label),
+		labels,
+	);
+});
+
+test("a stale model menu closes without submitting or adding a space", async () => {
+	const editor = new Editor(
+		{ requestRender() {} } as never,
+		{ borderColor: (text: string) => text, selectList: {} } as never,
+	);
+	installModelAutocompleteSubmit(editor, new KeybindingsManager());
+	editor.onSubmit = () => assert.fail("stale model submitted");
+	editor.setAutocompleteProvider({
+		async getSuggestions() {
+			return {
+				prefix: "provider/model",
+				items: [
+					{ value: "provider/model", label: "model" },
+					{ value: "provider/model2", label: "model2" },
+				],
+			};
+		},
+		applyCompletion: () => assert.fail("stale completion applied"),
+	});
+	for (const key of ["\r", "\t"]) {
+		editor.setText("/model provider/model");
+		editor.handleInput("\t");
+		await new Promise((resolve) => setImmediate(resolve));
+		editor.handleInput("\x1b[H");
+		assert.ok(editor.isShowingAutocomplete());
+		editor.handleInput(key);
+		assert.equal(editor.isShowingAutocomplete(), false);
+		assert.equal(editor.getText(), "/model provider/model");
 	}
 });
 

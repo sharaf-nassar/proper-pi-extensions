@@ -63,7 +63,10 @@ import {
 	WRAPPED,
 } from "./src/history.ts";
 import { type HistoryGuard, installHistoryGuard } from "./src/history-guard.ts";
-import { omitPriorTurnImages } from "./src/image-context.ts";
+import {
+	observeRequestModels,
+	omitPriorTurnImages,
+} from "./src/image-context.ts";
 import {
 	enableScribeCapabilities,
 	type ImagePreviewController,
@@ -592,9 +595,12 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	// @lat: [[lat.md/proper-base/lifecycle#Prompt history lifecycle#Model image context]]
+	let requestModels: ReturnType<typeof observeRequestModels>;
 	pi.on("context", async (event, ctx) => {
+		const model =
+			(ctx.signal && requestModels?.models.get(ctx.signal)) ?? ctx.model;
 		const messages = await skills.transform(
-			omitPriorTurnImages(event.messages),
+			omitPriorTurnImages(event.messages, model),
 			ctx,
 		);
 		if (messages !== event.messages) return { messages };
@@ -607,7 +613,7 @@ export default function (pi: ExtensionAPI) {
 			event.systemPromptOptions?.selectedTools ?? pi.getActiveTools?.() ?? [];
 		applyProactiveDelegation(
 			event.systemPromptOptions,
-			// pi-subagents 0.71+ starts sessions with only its loader active.
+			// Older pi-subagents versions can start with only their loader active.
 			tools.includes("subagent") || tools.includes("subagents_enable"),
 			ctx.scopedModels.map((scoped) => scoped.model),
 		);
@@ -744,6 +750,8 @@ export default function (pi: ExtensionAPI) {
 		removeFastSessionList();
 		removeTokensGuard?.();
 		removeTokensGuard = undefined;
+		requestModels?.dispose();
+		requestModels = undefined;
 		stickyDefaults.restore();
 		removeKeybindings?.();
 		removeKeybindings = undefined;
@@ -789,6 +797,10 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("session_start", async (_event, ctx) => {
 		stickyDefaults.activate(ctx.sessionManager);
+		requestModels?.dispose();
+		requestModels = observeRequestModels(
+			stickyDefaults.session(ctx.sessionManager),
+		);
 		skills.start(ctx);
 		// /clear restores its captured session Fast after startup completes.
 		fastOverlay.resetSession();

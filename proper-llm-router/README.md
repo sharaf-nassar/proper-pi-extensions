@@ -11,8 +11,8 @@ has no project-local service. CPA/CLIProxyAPI is optional.
 ## Routing behavior
 
 Fresh and new sessions move to the placeholder `llm-router/auto`. Resumed
-sessions keep their current model. Routing runs only while the selected provider
-is `llm-router`; `/llm-router` or manually selecting `llm-router/auto` re-arms
+sessions keep their current model. Routing runs only on `llm-router/auto`;
+`/llm-router` or manually selecting `llm-router/auto` re-arms
 the next prompt.
 
 The first eligible input follows this order:
@@ -89,9 +89,11 @@ for the Sonnet 4.5 retirement.
 
 The October 28 review adds [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra),
 released October 26, as a separate visual reasoning, computer-use, and writing
-slot. The eight defaults cover the current general-purpose families in
-[OpenAI's catalog](https://developers.openai.com/api/docs/models) and
-[Anthropic's catalog](https://platform.claude.com/docs/en/models/overview).
+slot. The eight slots are selected defaults, not a live mirror of provider catalogs.
+Pi 1.11 adds Claude Opus and Sonnet 5.6. Use either as the judge or set a
+`judgeModelOverrides` target, for example `"claude-opus-5-5": "anthropic/claude-opus-5-6"`.
+The bundled corpus contains no 5.6 measurements, so the defaults stay on
+5.5. CLIProxyAPI overrides use the target's family quota, including 5.6.
 Older generations remain excluded from the automatic menu. Specialty APIs
 such as image generation, audio, embeddings, and restricted-access models are
 outside this coding router's catalog.
@@ -219,10 +221,9 @@ modified.
 
 ## Install
 
-Use Node 22.19 or newer and Pi 1.1.0 or newer, the first release whose
-built-in catalog lists every default model (Claude Haiku 5.5 arrived in
-1.1.0; virtual models and GPT-6.1 Sol in 0.99.1). The
-extension and `ultra` compatibility layer are tested against Pi 1.10.0.
+Use Node 22.19 or newer and Pi 1.1.0 or newer. Pi 1.5.0 added the final
+built-in default, GPT-6.1 Terra. The extension and `ultra` compatibility
+layer are tested against Pi 1.11.0.
 
 Install the published package:
 
@@ -242,11 +243,12 @@ checks below.
 
 The extension registers `llm-router/auto` itself at load as a Pi virtual
 model, so no `~/.pi/agent/models.json` edit or credential is needed. Pi
-refuses to register a virtual model over a physical model with the same ID,
-so on the first launch after updating, the extension removes an older manual
-`llm-router/auto` entry from `models.json` and reports the cleanup. If
-`models.json` contains comments, it is left untouched; remove that entry by
-hand.
+refuses to register a virtual model over a physical chat model with the same ID.
+The extension removes the old manual `llm-router/auto` chat entry and reports
+the cleanup. Classifier and image models with that ID stay in place. If
+`models.json` contains comments, remove the old chat entry by hand. Pi requires
+authentication for a shared provider, so if selection fails, authenticate it or
+move its physical models to a separate provider.
 
 The placeholder appears in `/model`, and a healthy route switches away before
 the first request. A request that still reaches it, such as a compaction
@@ -284,7 +286,9 @@ loads once.
 
 ## Configuration file
 
-Settings live at `~/.pi/agent/llm-router.json`. The file is read before every
+Settings live in the active Pi agent directory, normally `~/.pi/agent/llm-router.json`.
+`--agent-dir` and `PI_CODING_AGENT_DIR` select separate profiles. The router
+never imports settings from another profile. The file is read before every
 routed prompt. Most edits need no restart; exemplar path changes need a restart
 after the corpus has loaded, and quota data may remain cached for 60 seconds.
 
@@ -307,7 +311,9 @@ after the corpus has loaded, and quota data may remain cached for 60 seconds.
 present. Legacy `judge.baseUrl`, `judge.apiKeyEnv`, and `cpaKeyEnv` fields are
 ignored. Invalid or unreadable JSON falls back to defaults. The loader does not
 validate field types or URL shapes, so use `/llm-router-config` when possible.
-The full JSON editor writes a complete merged config.
+The JSON editor preserves the management key without displaying it. Use the
+separate **CPA management key** action to change or clear it. Settings are
+written atomically with owner-only permissions.
 
 ## Environment controls
 

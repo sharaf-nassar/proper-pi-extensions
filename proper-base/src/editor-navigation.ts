@@ -46,6 +46,9 @@ type TextSegment = {
 	input: string;
 };
 
+type VisualRow = { startCol: number };
+type VisualLayout = { rows: VisualRow[] };
+
 type NavigableEditor = Component & {
 	borderColor?(text: string): string;
 	handleInput?(data: string): void;
@@ -64,18 +67,9 @@ type NavigableEditor = Component & {
 	setCursorCol?(column: number): void;
 	segment?(text: string, mode: "grapheme" | "word"): Iterable<TextSegment>;
 	lastWidth?: number;
-	buildVisualLineMap?(width: number): Array<{
-		logicalLine: number;
-		startCol: number;
-		length: number;
-	}>;
-	findCurrentVisualLine?(
-		visualLines: Array<{
-			logicalLine: number;
-			startCol: number;
-			length: number;
-		}>,
-	): number;
+	getVisualLayout?(width: number): VisualLayout;
+	buildVisualLineMap?(width: number): VisualRow[];
+	findCurrentVisualLine?(layout: VisualLayout | VisualRow[]): number;
 	[INSTALLED]?: boolean;
 	[REVERSE_SEARCH_INSTALLED]?: ReverseHistorySearchController;
 	[PROMPT_CLEAR_INSTALLED]?: PromptClearController;
@@ -232,24 +226,17 @@ export function installEditorNavigation(
 			}
 		}
 		if (previous) {
-			// Pi recalls history on Up from the first visual row whenever the
-			// cursor sits at column 0, so Home followed by Up, or Up pressed
-			// twice from a short first line, replaces a draft with an older
-			// prompt. Recall is only for an empty prompt: with a draft and no
-			// recall in progress, Up at that position is already at the line
-			// start Pi would otherwise jump to, so it does nothing. The dedicated
-			// history binding is left alone; it is opt-in and explicit.
+			// Pi recalls history on Up at the prompt origin, even over a draft.
+			// Leave explicit historyPrevious and active history browsing alone.
+			const draft = target.state;
 			if (
 				keybindings.matches(data, "tui.editor.cursorUp") &&
 				(target.historyIndex ?? -1) < 0 &&
-				target.getCursor?.().col === 0 &&
-				target.getLines?.().some((line) => line !== "")
+				draft &&
+				(draft.lines.length > 1 || draft.lines[0])
 			) {
-				const visualLines = target.buildVisualLineMap?.(target.lastWidth ?? 80);
-				const visualIndex = visualLines
-					? target.findCurrentVisualLine?.(visualLines)
-					: undefined;
-				if (visualIndex === 0) return;
+				if (draft.cursorLine !== 0 || draft.cursorCol !== 0) handleInput(data);
+				return;
 			}
 			const before = target.getLines?.().join("\n");
 			handleInput(data);
@@ -266,18 +253,16 @@ export function installEditorNavigation(
 			return;
 		}
 
-		const lines = target.getLines?.() ?? [];
 		const cursor = target.getCursor?.();
 		const state = target.state;
 		if (home) {
-			const visualLines = target.buildVisualLineMap?.(target.lastWidth ?? 80);
-			const visualIndex = visualLines
-				? target.findCurrentVisualLine?.(visualLines)
-				: undefined;
-			const visualLine =
-				visualIndex === undefined || visualIndex < 0
-					? undefined
-					: visualLines?.[visualIndex];
+			const width = target.lastWidth ?? 80;
+			// Pi 1.11's cursor lookup needs the whole layout, not just its rows.
+			const layout =
+				target.getVisualLayout?.(width) ?? target.buildVisualLineMap?.(width);
+			const index = layout && target.findCurrentVisualLine?.(layout);
+			const rows = Array.isArray(layout) ? layout : layout?.rows;
+			const visualLine = index === undefined ? undefined : rows?.[index];
 			if (!cursor || !state || !visualLine) {
 				handleInput(data);
 				return;
@@ -297,6 +282,7 @@ export function installEditorNavigation(
 			return;
 		}
 
+		const lines = target.getLines?.() ?? [];
 		const currentLine = cursor ? lines[cursor.line] : undefined;
 		if (
 			!cursor ||

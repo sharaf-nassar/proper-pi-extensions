@@ -204,6 +204,25 @@ test("raw Anthropic judge preserves thinking with compatible tool choice", async
 	assert.match(JSON.stringify(managed), /medium/);
 });
 
+test("Claude 5.6 judges use managed effort with automatic tool choice", async () => {
+	const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
+	const runtime = await ModelRuntime.create({
+		refreshOnCreate: false,
+		modelsPath: null,
+	});
+	try {
+		for (const id of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+			const model = runtime.getModel("anthropic", id);
+			assert.ok(model);
+			const [payload] = await judgePayload(model, "xhigh");
+			assert.deepEqual((payload as any).tool_choice, { type: "auto" });
+			assert.match(JSON.stringify((payload as any).messages), /xhigh/);
+		}
+	} finally {
+		await runtime.dispose();
+	}
+});
+
 test("Bedrock budget thinking uses automatic tools and reserves answer room", async () => {
 	const payloads = await judgePayload({
 		...baseModel,
@@ -259,25 +278,50 @@ test("Google judge sends supported raw levels and leaves reasoning headroom", as
 	}
 });
 
-test("Google AI Ultra judge sends the Interactions level and requires a tool call", async () => {
-	const payloads = await judgePayload({
-		...baseModel,
-		provider: "google-ai-ultra",
-		id: "gemini-4-hydrogen",
-		api: "google-interactions",
-	});
-	const payload = payloads[0] as {
-		tools: Array<{ name: string }>;
-		generation_config: unknown;
-	};
-	assert.ok(payload.tools.some((tool) => tool.name === "route_model"));
-	assert.deepEqual(payload.generation_config, {
-		thinking_level: "medium",
-		thinking_summaries: "auto",
-		max_output_tokens: 9216,
-		tool_choice: "any",
-	});
+test("Google judge respects explicit level and budget formats before model names", async () => {
+	for (const [id, thinkingConfig, expected] of [
+		["gemini-helium", "level", { thinkingLevel: "MEDIUM" }],
+		["gemini-pro-latest", "level", { thinkingLevel: "MEDIUM" }],
+		["gemini-3.1-pro-preview", "level", { thinkingLevel: "MEDIUM" }],
+		["gemini-4-hydrogen", "budget", { thinkingBudget: -1 }],
+		["custom-2.5", "budget", { thinkingBudget: -1 }],
+	] as const) {
+		const [payload] = await judgePayload({
+			...baseModel,
+			provider: "google",
+			id,
+			api: "google-generative-ai",
+			compat: { ...baseModel.compat, thinkingConfig },
+		});
+		assert.deepEqual(
+			(payload as any).config.thinkingConfig,
+			{ includeThoughts: true, ...expected },
+			id,
+		);
+	}
 });
+
+for (const id of ["gemini-4-hydrogen", "gemini-helium"]) {
+	test(`Google AI Ultra judge sends the Interactions level and requires a tool call for ${id}`, async () => {
+		const payloads = await judgePayload({
+			...baseModel,
+			provider: "google-ai-ultra",
+			id,
+			api: "google-interactions",
+		});
+		const payload = payloads[0] as {
+			tools: Array<{ name: string }>;
+			generation_config: unknown;
+		};
+		assert.ok(payload.tools.some((tool) => tool.name === "route_model"));
+		assert.deepEqual(payload.generation_config, {
+			thinking_level: "medium",
+			thinking_summaries: "auto",
+			max_output_tokens: 9216,
+			tool_choice: "any",
+		});
+	});
+}
 
 // @lat: [[lat.md/proper-llm-router/tests#Verification#Provider payload fixtures]]
 // Pi 0.87 openai-completions defaults supportsStrictMode to false for unknown endpoints.

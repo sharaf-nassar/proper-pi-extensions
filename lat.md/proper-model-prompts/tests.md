@@ -24,11 +24,13 @@ Every invalid shape fails as a located configuration error, including a model li
 
 Every built-in block appends, and each Claude and GPT family receives exactly its blocks across the id forms of Pi's catalog.
 
-Opus 5 and 5.5 share the Opus 5 block but only Opus 5.5 gets its own unattended paragraph, Fable 5 never gets Fable 5.1's block, Sonnet 5.5 and Haiku 5.5 get the Claude 5.5 block in hyphenated and dotted id forms while Sonnet 5 and Haiku 4.5 do not, GPT-6.1 Sol gets the GPT-6 block, aliases that name no version get only the Claude-wide blocks or nothing, and older GPT and other models get none.
+Opus 5 and 5.5 share the Opus 5 block but only the latter gets its own unattended paragraph, Fable 5 never gets Fable 5.1's block, Sonnet 5.5 and Haiku 5.5 get the Claude 5.5 block in hyphenated and dotted id forms while Sonnet 5 and Haiku 4.5 do not, GPT-6.1 Sol gets the GPT-6 block, aliases that name no version get only the Claude-wide blocks or nothing, and older GPT and other models get none.
+
+In all four modes, the whole prompt selection for Opus 5.6 and Sonnet 5.6 must equal that for their respective 5.5 predecessors, including the different unattended paragraphs. Cases cover Anthropic's hyphenated IDs and the dotted OpenRouter and Vercel gateway forms. GPT-6.3 Astra inherits GPT-6 prompts; Gemini 4 Neon gets none.
 
 The unattended blocks appear only in `print` and `json` modes, and the Fable change-versus-assessment block only in `tui` and `rpc`.
 
-The rule that a problem report gets an assessment is stated exactly once where it applies: for Fable 5.1 and GPT-5.6 in every mode and for other Claude models except Opus 5.5 in unattended runs. Opus 5.5, GPT-6, and GPT-5.5 never receive it.
+The rule that a problem report gets an assessment is stated exactly once where it applies: for Fable 5.1 and GPT-5.6 in every mode and for other Claude models except Opus 5.5 and 5.6 in unattended runs. Opus 5.5 and 5.6, GPT-6, and GPT-5.5 never receive it.
 
 The wording keeps its guarantees: temporary-file cleanup needs no permission while pre-existing files do, the compaction claim is qualified, and the Fable rule exempts thinking. No block uses em dashes, CAPS emphasis, or double-check and re-verify instructions.
 
@@ -42,11 +44,11 @@ Turning defaults off removes every built-in block from a print session.
 
 ## Foreground offer
 
-A real terminal session with a registered `subagent` tool asks once, and a second loaded copy stays quiet.
+A real terminal session with a registered `subagent` tool or only the older `subagents_enable` loader asks once, and a second loaded copy stays quiet.
 
 Yes adds the package directory to the global foreground list and keeps every other setting; No records the answer while keeping the configuration's prompts.
 
-No question appears when the answer is on record, when a `~/` path through a symlink already names the package, without a `subagent` tool, outside the terminal UI, when the configuration is not a JSON object, or when settings.json is not valid JSON. A held settings lock leaves the file unchanged and warns with the entry to add by hand.
+No question appears when the answer is on record, when a `~/` path through a symlink already names the package, without either tool, outside the terminal UI, when the configuration is not a JSON object, or when settings.json is not valid JSON. A held settings lock leaves the file unchanged and warns with the entry to add by hand.
 
 ## Install scope
 
@@ -82,4 +84,4 @@ Background children apply their own model's prepended and appended prompts exact
 
 The child model is named like a Claude model, so each child that loads the extension must also carry exactly one built-in core block and, because children run in print mode, one unattended block.
 
-pi-subagents 0.71 and later start a parent with only the `subagents_enable` loader active, so the fake parent calls it first whenever the `subagent` tool is missing.
+The fake parent calls `subagent` directly on pi-subagents 0.91. On older releases that expose only `subagents_enable`, it calls that loader once before launching.

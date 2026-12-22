@@ -11,7 +11,7 @@ and rail into `~/.beads/`.
 
 | Command | User-facing behavior |
 | --- | --- |
-| `/triage <request>` | Classifies the request as broken behavior, known concrete work, or fuzzy scope. It routes to `/file`, files a ready task directly, or routes to `/spec`. |
+| `/triage <request>` | Follows `/file` for bugs, files known tasks directly, follows `/refine` for existing cards or backlog sweeps, and follows `/spec` for new scope. |
 | `/file <bug>` | Reproduces the bug, traces the root cause, checks prior work, presents findings for approval, then files precise bug beads with structured acceptance criteria. It does not implement unless explicitly asked. |
 | `/spec <input>` | Accepts one idea, epic, or P4 item; runs `speckit` in full or quick depth, pauses at clarification and approval gates, then creates or updates an epic with dependency-wired P0 to P3 tasks. |
 | `/refine [card id/name[, ...]] [workers]` | Researches and plans selected cards of any type or priority. With no card selector, it refines every open or deferred P4 backlog item. |
@@ -33,6 +33,8 @@ UI appears.
   ponytail-debt sweeps, go to `/refine`.
 - New features, material unknowns, and multi-part work without a source card go
   to `/spec`.
+- Triage reads the selected prompt and follows it in the same session. Pi does
+  not expand slash commands mentioned inside another prompt.
 - Borderline requests get one explicit user decision instead of a guess.
 
 ### `/file`
@@ -48,8 +50,8 @@ UI appears.
 - Keeps reproduction work out of a dirty primary checkout by using scratch
   files or a disposable hook-free investigation worktree.
 - Ends with an explicit learning disposition and absorbs the Beads audit log.
-- `/file [[llm-router: fable]] <bug>` requests the strongest routing arm when
-  proper-llm-router is active.
+- When proper-llm-router is routing, the configured `/file` command pin
+  takes precedence over an inline `[[llm-router: …]]` sentinel.
 
 ### `/spec`
 
@@ -128,7 +130,7 @@ Common report states:
 
 | State | Meaning |
 | --- | --- |
-| `unacceptable` | P0 to P3 work lacks structured acceptance criteria and must return to `/file` or `/spec`. |
+| `unacceptable` | P0 to P3 work lacks acceptance criteria. Use `/refine <id>` or, for a bug, `/file <id>` before dispatch. |
 | `p4_excluded` | Backlog work is intentionally not dispatchable and should go through `/refine` with the card id or no selector for the full backlog. |
 | `stuck` | Attempts stopped on repeated failure, environment, conflict, missing concrete fix, or retry ceiling. |
 | `stranded` | Work remains blocked by a stuck task. |
@@ -183,11 +185,14 @@ The prompts expect:
 - `~/.beads/rail/implement-ready.sh`.
 - The real empty `~/.beads/no-hooks/` directory for hook-free worktrees.
 
-`/refine` requires pi-subagents for its rolling research/refinement pool.
-`/implement-ready` uses pi-subagents when available and otherwise works tasks
-serially. `proper-llm-router` is optional, but its default command pins and
-per-worker routing match these workflows. `/constitution` remains a Beads
-formula, not a prompt in this package.
+The rolling pools use the pi-subagents 0.91.0 protocol with workflow scripts
+enabled: `subagent_workflow` launches each batch and `subagent_status` reads
+launch and child results by exact run id after native wakes. The child asks
+with `contact_supervisor`; the parent answers with `subagent_reply` using the
+question id. `/refine` requires these tools; `/implement-ready` works serially
+when the workflow tools are unavailable. `proper-llm-router` is optional; its
+default command pins and per-worker routing match these workflows.
+`/constitution` remains a Beads formula outside this prompt set.
 
 ## Development
 

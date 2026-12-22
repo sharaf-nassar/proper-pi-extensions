@@ -14,17 +14,17 @@ Ponytail, without copying local credentials or private integrations.
 | Folder | Type | User-facing behavior |
 | --- | --- | --- |
 | [proper-base](./proper-base/README.md) | Pi extension | Improves transcripts, session titles, `/clear`, prompt history and search, editor keys, autocomplete, fullscreen navigation, image handling, cancellation, and footer layout. |
-| [proper-llm-router](./proper-llm-router/README.md) | Pi extension | Routes each session's first task to one of seven model tiers, then handles command pins, per-task overrides, quota swaps, fallbacks, and `ultra` thinking support. Requires Pi 0.99.1. |
+| [proper-llm-router](./proper-llm-router/README.md) | Pi extension | Routes each session's first task to one of eight model slots, then handles command pins, per-task overrides, quota swaps, fallbacks, and `ultra` thinking support. Requires Pi 1.1.0. |
 | [proper-pacify](./proper-pacify/README.md) | Pi extension | Adds `/pacify`, `/pacify-session`, and `/pacify-config` for tone-only prompt rewriting, automatic prompt interception, and before/after session entries. Requires Pi 0.99.0. |
-| [proper-compact](./proper-compact/README.md) | Pi extension | Adds evidence-preserving compaction, bounded multi-call summaries, and branch-scoped transcript recall. Requires Pi 0.87.0; local checkout only until first publication. |
-| [proper-model-prompts](./proper-model-prompts/README.md) | Pi extension | Prepends or appends your own system prompt text for the models and run modes you choose, and ships built-in Claude and GPT prompts adapted from Anthropic's and OpenAI's prompting guides, in the main session and in pi-subagents children. Requires Pi 0.87.0; local checkout only until first publication. |
+| [proper-compact](./proper-compact/README.md) | Pi extension | Adds evidence-preserving compaction, bounded multi-call summaries, and branch-scoped transcript recall. Requires Pi 0.87.0. |
+| [proper-model-prompts](./proper-model-prompts/README.md) | Pi extension | Prepends or appends your own system prompt text for the models and run modes you choose, and ships built-in Claude and GPT prompts adapted from Anthropic's and OpenAI's prompting guides, in the main session and in pi-subagents children. Requires Pi 0.87.0. |
 | [proper-flow](./proper-flow/README.md) | Pi prompt package | Adds `/triage`, `/file`, `/spec`, `/refine`, and `/implement-ready` for filing, planning, refining, and implementing Beads work, and ships the `constitution` and `speckit` formulas plus the worktree, retry, integration, and audit rail behind them. |
 
 `proper-base` and `proper-llm-router` work independently. `proper-flow`
-can also use pi-subagents for parallel workers and
+uses pi-subagents 0.91.0 or newer for parallel workflows and can use
 `proper-llm-router` for per-task model selection. With both runtime extensions
 installed, proper-base's `/clear` keeps the outgoing model instead of re-arming
-the router. The Pi compatibility target is 1.10.0; dependency-backed
+the router. The Pi compatibility target is 1.11.0; dependency-backed
 local setup requires Node 22.19 or newer.
 
 ## Install
@@ -35,6 +35,8 @@ Published packages:
 pi install npm:proper-base
 pi install npm:proper-llm-router
 pi install npm:proper-pacify
+pi install npm:proper-compact
+pi install npm:proper-model-prompts
 pi install npm:proper-flow
 ```
 
@@ -89,15 +91,8 @@ verifies and packs without OIDC permissions, publishes the exact tarball through
 npm trusted publishing, then creates a GitHub Release from the tag annotation.
 A brand-new package needs one maintainer-authenticated initial publish before
 npm allows trusted-publisher configuration; later versions use only this flow.
-`proper-pacify` has its initial publish but still needs trusted-publisher
-registration.
 
-`proper-compact` and `proper-model-prompts` are not published yet. Before the
-first release of each, a maintainer must bootstrap npm publication and add its
-tag prefix to the protected release environment and tag policies. Development
-does not perform those actions.
-
-Configure all six packages with the same trusted publisher:
+All six packages use the same trusted publisher:
 
 - GitHub repository: `sharaf-nassar/proper-pi-extensions`
 - Workflow: `publish-npm.yml`

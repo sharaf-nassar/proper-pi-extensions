@@ -187,6 +187,13 @@ After making changes, run the most relevant validation available: targeted tests
 Lead with the conclusion. Keep all required facts, decisions, caveats, and next steps. Trim introductions, repetition, generic reassurance, and optional background first.
 </answers>`;
 
+const opusUnattendedModels = [
+	"*claude-opus-5-5*",
+	"*claude-opus-5.5*",
+	"*claude-opus-5-6*",
+	"*claude-opus-5.6*",
+];
+
 // @lat: [[proper-model-prompts#Built-in Claude prompts]]
 export const DEFAULT_PROMPTS: readonly ModelPrompt[] = [
 	{ models: ["*claude*"], position: "append", text: CORE },
@@ -216,6 +223,8 @@ export const DEFAULT_PROMPTS: readonly ModelPrompt[] = [
 		models: [
 			"*claude-sonnet-5-5*",
 			"*claude-sonnet-5.5*",
+			"*claude-sonnet-5-6*",
+			"*claude-sonnet-5.6*",
 			"*claude-haiku-5-5*",
 			"*claude-haiku-5.5*",
 		],
@@ -223,13 +232,13 @@ export const DEFAULT_PROMPTS: readonly ModelPrompt[] = [
 		text: CLAUDE_5_5,
 	},
 	{
-		models: ["*claude*", "!*claude-opus-5-5*", "!*claude-opus-5.5*"],
+		models: ["*claude*", ...opusUnattendedModels.map((model) => `!${model}`)],
 		position: "append",
 		modes: ["print", "json"],
 		text: unattended(ASSESSMENT_EXCEPTION),
 	},
 	{
-		models: ["*claude-opus-5-5*", "*claude-opus-5.5*"],
+		models: opusUnattendedModels,
 		position: "append",
 		modes: ["print", "json"],
 		text: OPUS_5_5_UNATTENDED,

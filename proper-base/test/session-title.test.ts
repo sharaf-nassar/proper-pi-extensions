@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { type AssistantMessage, normalizeContext } from "@earendil-works/pi-ai";
 import { convertResponsesMessages } from "@earendil-works/pi-ai/api/openai-responses-shared";
+import { OPENAI_MODELS } from "@earendil-works/pi-ai/providers/openai.models";
 import {
 	convertToLlm,
 	ModelRuntime,
@@ -134,6 +135,75 @@ test("naming preserves the complete first Responses input on replay", async (t) 
 	assert.doesNotMatch(JSON.stringify(first[0]), /session_title/);
 	assert.match(JSON.stringify(first.slice(1)), /session_title/);
 	assert.equal(next.length, first.length + 2);
+});
+
+// @lat: [[lat.md/proper-base/tests#Verification#Post-compaction replay]]
+test("the context hook preserves Responses input through a split tool loop and follow-ups", async (t) => {
+	const fixture = await createFixture();
+	t.after(fixture.cleanup);
+	const manager = fixture.ctx.sessionManager;
+	const model = OPENAI_MODELS["gpt-6.3-astra"];
+	assert.ok(model);
+	const transform = fixture.handlers.get("context");
+	assert.ok(transform);
+	const project = async () => {
+		const { messages } = manager.buildSessionProjection();
+		const result = await transform({ messages }, { ...fixture.ctx, model });
+		return convertResponsesMessages(
+			model,
+			normalizeContext({
+				messages: convertToLlm(result?.messages ?? messages),
+			}),
+			new Set([model.provider]),
+		);
+	};
+	const skill =
+		'<skill name="review" location="/test/SKILL.md">\nREVIEW_BODY\n</skill>';
+	manager.appendMessage({
+		role: "user",
+		content: `${skill}\n\nOriginal task`,
+		timestamp: 1,
+	});
+	const keep = manager.appendMessage({
+		...answer(""),
+		stopReason: "toolUse",
+		content: [
+			{ type: "toolCall", id: "call_read", name: "read", arguments: {} },
+		],
+	});
+	manager.appendMessage({
+		role: "toolResult",
+		toolCallId: "call_read",
+		toolName: "read",
+		isError: false,
+		timestamp: 2,
+		content: [{ type: "image", mimeType: "image/png", data: "YWJj" }],
+	});
+	manager.appendCompaction("Task in progress.", keep, 1000);
+	const first = await project();
+	assert.match(JSON.stringify(first), /REVIEW_BODY/);
+	assert.match(JSON.stringify(first), /input_image/);
+	assert.doesNotMatch(JSON.stringify(first), /Original task/);
+	const response = answer("Done");
+	response.content.unshift({
+		type: "thinking",
+		thinking: "",
+		thinkingSignature: JSON.stringify({
+			type: "reasoning",
+			id: "rs_replay",
+			summary: [],
+		}),
+	});
+	manager.appendMessage(response);
+	const before = await project();
+	assert.deepEqual(before.slice(0, first.length), first);
+	assert.ok(before.some((item) => item.type === "reasoning"));
+	for (const content of ["Continue", `${skill}\n\nReview again`]) {
+		manager.appendMessage({ role: "user", content, timestamp: 3 });
+		const next = await project();
+		assert.deepEqual(next.slice(0, before.length), before);
+		assert.equal(JSON.stringify(next).split("REVIEW_BODY").length - 1, 1);
+	}
 });
 
 test("first response names a fresh session and hides the title marker", async () => {

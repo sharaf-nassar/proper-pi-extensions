@@ -351,6 +351,8 @@ test("built-in prompts target Claude and GPT families across provider id forms",
 		"github-copilot/claude-fable-5.1": fable51,
 		"anthropic/claude-mythos-5-1": fable51,
 		"cliproxyapi/gpt-6-astra": gpt6,
+		"openai/gpt-6.3-astra": gpt6,
+		"amazon-bedrock/global.openai.gpt-6.3-astra": gpt6,
 		"openai/gpt-6-sol": gpt6,
 		"openai-codex/gpt-6.1-sol": gpt6,
 		"github-copilot/gpt-6-luna": gpt6,
@@ -434,6 +436,25 @@ test("built-in prompts target Claude and GPT families across provider id forms",
 		0,
 		"not in its page",
 	);
+
+	// The 5.6 guides start with existing prompts. Compare whole blocks so the
+	// two distinct unattended paragraphs cannot substitute for one another.
+	for (const mode of ["tui", "rpc", "print", "json"] as const) {
+		for (const family of ["opus", "sonnet"]) {
+			const previous = defaults(`anthropic/claude-${family}-5-5`, mode);
+			for (const id of [
+				`anthropic/claude-${family}-5-6`,
+				`openrouter/anthropic/claude-${family}-5.6`,
+				`vercel-ai-gateway/anthropic/claude-${family}-5.6-batch`,
+			])
+				assert.deepEqual(defaults(id, mode), previous, `${id} (${mode})`);
+		}
+		assert.deepEqual(
+			defaults("openrouter/openai/gpt-6.3-astra:batch", mode),
+			defaults("openai/gpt-6-astra", mode),
+		);
+		assert.deepEqual(defaults("google/gemini-4-neon", mode), []);
+	}
 
 	// Guarantees the wording must keep, whatever else changes.
 	const byTag = (tag: string) =>
@@ -535,7 +556,12 @@ test("the terminal asks once before adding the package to foreground subagents",
 	assert.match(yes.notices.at(-1) ?? "", /^proper-model-prompts: added /);
 
 	const own = { prompts: [{ models: ["x"], text: "X" }] };
-	const no = await session(t, { ...offer, twice: true, config: own });
+	const no = await session(t, {
+		...offer,
+		tools: ["subagents_enable"], // Older pi-subagents with lazy activation.
+		twice: true,
+		config: own,
+	});
 	assert.equal(no.confirms.length, 1, "a second loaded copy stays quiet");
 	assert.deepEqual(await read(no.configPath), {
 		...own,

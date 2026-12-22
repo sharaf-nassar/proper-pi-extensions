@@ -56,6 +56,14 @@ test("upstream usage 429 blocks that account's lane at the quota threshold", asy
 		assert.equal(availability["claude-haiku-5-5"]?.available, false);
 		assert.equal(availability["claude-fable-5-1"]?.available, false);
 		assert.equal(availability["gpt-6-1-sol"]?.available, true);
+		const overrides = await armAvailability(cfg, {
+			"gpt-6-1-sol": { provider: "cliproxyapi", id: "claude-opus-5-6" },
+			"gpt-6-luna": { provider: "cliproxyapi", id: "claude-sonnet-5.6" },
+			"claude-opus-5-5": { provider: "anthropic", id: "claude-opus-5-6" },
+		});
+		assert.equal(overrides["gpt-6-1-sol"]?.available, false);
+		assert.equal(overrides["gpt-6-luna"]?.available, false);
+		assert.equal(overrides["claude-opus-5-5"]?.available, true);
 	} finally {
 		globalThis.fetch = originalFetch;
 	}

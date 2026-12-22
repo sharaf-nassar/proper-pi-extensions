@@ -29,14 +29,14 @@ npm run test:smoke -- ["task text"]
 ## Architecture Overview
 
 Single-file pi extension (`llm-router.ts`): a judge LLM routes each
-session's first prompt to one of 8 model arms via CPA/CLIProxyAPI, with
+session's first prompt to one of 8 model arms via Pi's model registry, with
 post-verdict quota swaps and an interactive `/llm-router-config` menu.
 `exemplars.jsonl` provides measured-outcome few-shot for the judge.
 See README.md for the full design.
 
 ## Conventions & Patterns
 
-- User-facing config lives in `~/.pi/agent/llm-router.json`, re-read per
+- User-facing config lives in the active Pi agent directory (`llm-router.json`), re-read per
   routed prompt — never require a pi restart for a config change.
 - Pure logic (swap resolution, quota aggregation, judge overrides) stays
   exported and covered by fixtures. Upstream usage 429 responses count as

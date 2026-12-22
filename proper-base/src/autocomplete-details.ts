@@ -117,6 +117,7 @@ type ModelAutocompleteEditor = Component & {
 		getSelectedItem(): { value?: string } | null;
 	};
 	getText?(): string;
+	currentAutocompletePrefix?(): string | undefined;
 	handleInput?(data: string): void;
 	tryTriggerAutocomplete?(): void;
 	[MODEL_SUBMIT_INSTALLED]?: boolean;
@@ -299,15 +300,13 @@ export function sortModelAutocompleteDescending(
 				.toLowerCase()
 				.split(/\s+/)
 				.filter(Boolean);
-			const strictMatches = suggestions.items.filter((item) => {
+			const items = suggestions.items.filter((item) => {
 				const searchable =
 					`${item.label} ${item.value} ${item.description ?? ""}`.toLowerCase();
 				return terms.every((term) => searchable.includes(term));
 			});
-			const items =
-				terms.length > 0 && strictMatches.length > 0
-					? strictMatches
-					: suggestions.items;
+			// With no literal matches, Pi's fuzzy score decides the best model.
+			if (items.length === 0) return suggestions;
 
 			// Providers rank second-choice entries, such as llama.cpp's cached
 			// copy of a preset's model file; those go below the rest.
@@ -317,7 +316,7 @@ export function sortModelAutocompleteDescending(
 			}
 			return {
 				...suggestions,
-				items: [...items].sort(
+				items: items.sort(
 					(a, b) =>
 						(ranks.get(a.value) ?? 0) - (ranks.get(b.value) ?? 0) ||
 						MODEL_ORDER.compare(b.label, a.label) ||
@@ -395,14 +394,20 @@ export function installModelAutocompleteSubmit(
 		}
 	};
 	target.handleInput = (data: string) => {
-		const selectedValue = target.autocompleteList?.getSelectedItem()?.value;
-		const accepted =
-			typeof selectedValue === "string" &&
-			/^\/model [^\n]*$/.test(target.getText?.() ?? "")
-				? selectedValue
-				: undefined;
 		const confirm = keybindings.matches(data, "tui.select.confirm");
 		const tab = keybindings.matches(data, "tui.input.tab");
+		const selectedValue =
+			confirm || tab
+				? target.autocompleteList?.getSelectedItem()?.value
+				: undefined;
+		// Pi 1.11 closes a stale list without applying the selected item.
+		const accepted =
+			typeof selectedValue === "string" &&
+			/^\/model [^\n]*$/.test(target.getText?.() ?? "") &&
+			(!target.currentAutocompletePrefix ||
+				target.currentAutocompletePrefix() !== undefined)
+				? selectedValue
+				: undefined;
 
 		handleInput(data);
 		// Pi reopens suggestions only from typed characters, and the separator
@@ -425,7 +430,7 @@ export function installModelAutocompleteSubmit(
 		if (tab && accepted.includes("/")) {
 			handleInput(" ");
 			openThinkingMenu();
-		} else if (confirm || tab) {
+		} else {
 			handleInput("\r");
 		}
 	};

@@ -391,7 +391,12 @@ async function offerForegroundSubagents(
 	packageDir: string,
 ): Promise<void> {
 	if (ctx.mode !== "tui") return;
-	if (!pi.getAllTools().some((tool) => tool.name === "subagent")) return;
+	if (
+		!pi
+			.getAllTools()
+			.some(({ name }) => name === "subagent" || name === "subagents_enable")
+	)
+		return;
 	const agentDir = dirname(configPath);
 	if (isScopedInstall(realpathSync(packageDir), realpathSync(agentDir))) return;
 	const root = globalThis as { [OFFERED]?: WeakSet<object> };

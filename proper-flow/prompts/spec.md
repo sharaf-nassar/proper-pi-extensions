@@ -11,7 +11,7 @@ Whenever this workflow needs input from the user, call the
 questions into one call. Fall back to plain text only if the tool is unavailable
 or fails before displaying its UI.
 
-1. If $ARGUMENTS is empty or too vague to name a feature, ask the user for the
+1. If the input above is empty or too vague to name a feature, ask the user for the
    problem statement first. If it names an existing issue id, inspect it with
    `bd show <id> --json` and route by type/priority:
    - Existing epic: use its title/description as the problem and pass

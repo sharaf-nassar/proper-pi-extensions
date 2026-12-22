@@ -36,6 +36,7 @@ export type SkillBranchEntry = {
 	type: string;
 	id?: string;
 	targetId?: string;
+	firstKeptEntryId?: string;
 	replacement?: ContextEditEntry["replacement"];
 	message?: ContextMessage;
 	customType?: string;
@@ -121,16 +122,41 @@ function mapText<T extends ContextMessage>(
 }
 
 /** Apply branch-local edits before interpreting invocation or control records. */
-export function selectedSkills(branch: SkillBranchEntry[]): SkillSelection[] {
+function skillState(branch: SkillBranchEntry[]) {
 	const edits = new Map<string, ContextEditEntry["replacement"]>();
+	let checkpoint: SkillBranchEntry | undefined;
 	for (const entry of branch) {
 		if (entry.type === "context_edit" && entry.targetId)
 			edits.set(entry.targetId, entry.replacement ?? null);
+		if (entry.type === "compaction") checkpoint = entry;
 	}
 	const state = new Map<string, SkillSelection>();
-	const load = (block: string, source: SkillSelection["source"]) => {
+	const carried = new Map<string, SkillSnapshot>();
+	const retained = new Set<string>();
+	// Count only projected messages that can carry a skill. Pi's context hook
+	// has message copies, not entry IDs, and a removed block becomes a note.
+	let visible = !checkpoint;
+	let ordinal = 0;
+	const inactiveThrough = new Map<string, number>();
+	const deactivate = (skill: SkillSelection) => {
+		skill.selected = false;
+		carried.delete(skill.location);
+		retained.delete(skill.hash);
+		inactiveThrough.set(skill.location, ordinal);
+	};
+	const load = (
+		block: string,
+		source: SkillSelection["source"],
+		inMessage: boolean,
+	) => {
 		for (const skill of splitSkillText(block).skills) {
+			if (visible && inMessage) retained.add(skill.hash);
 			const previous = state.get(skill.location);
+			if (!previous?.selected || previous.hash !== skill.hash) {
+				carried.delete(skill.location);
+				// A command-only selection has no message to hold its snapshot.
+				if (!inMessage) carried.set(skill.location, skill);
+			}
 			state.delete(skill.location);
 			state.set(skill.location, {
 				...skill,
@@ -141,6 +167,16 @@ export function selectedSkills(branch: SkillBranchEntry[]): SkillSelection[] {
 		}
 	};
 	for (const entry of branch) {
+		// Freeze the restore set at the cut, not at the end of today's prompt.
+		if (entry === checkpoint) {
+			visible = true;
+			carried.clear();
+			for (const skill of state.values()) {
+				if (skill.selected && !retained.has(skill.hash))
+					carried.set(skill.location, skill);
+			}
+		} else if (entry.id && entry.id === checkpoint?.firstKeptEntryId)
+			visible = true;
 		if (entry.type === "message" && entry.message) {
 			let message = entry.message;
 			if (entry.id && edits.has(entry.id)) {
@@ -148,9 +184,11 @@ export function selectedSkills(branch: SkillBranchEntry[]): SkillSelection[] {
 				if (!replacement) continue;
 				message = { ...message, content: replacement.content };
 			}
-			if (skillMessage(message))
+			if (skillMessage(message)) {
+				if (visible) ordinal++;
 				for (const text of texts(message))
-					load(text, message.role === "user" ? "user" : "model");
+					load(text, message.role === "user" ? "user" : "model", true);
+			}
 		} else if (
 			entry.type === "custom" &&
 			entry.customType === SKILL_CONTEXT_ENTRY &&
@@ -160,18 +198,22 @@ export function selectedSkills(branch: SkillBranchEntry[]): SkillSelection[] {
 			const data = entry.data as Partial<SkillChange>;
 			if (data.action === "load" && Array.isArray(data.blocks)) {
 				for (const block of data.blocks)
-					if (typeof block === "string") load(block, "user");
+					if (typeof block === "string") load(block, "user", false);
 			} else if (data.action === "clear") {
-				for (const skill of state.values()) skill.selected = false;
+				for (const skill of state.values()) deactivate(skill);
 			} else if (data.action === "remove" && Array.isArray(data.locations)) {
 				for (const location of data.locations) {
 					const skill = state.get(location);
-					if (skill) skill.selected = false;
+					if (skill) deactivate(skill);
 				}
 			}
 		}
 	}
-	return [...state.values()];
+	return { state, carried, inactiveThrough };
+}
+
+export function selectedSkills(branch: SkillBranchEntry[]): SkillSelection[] {
+	return [...skillState(branch).state.values()];
 }
 
 export function skillContextChars(skills: SkillSnapshot[]): number {
@@ -197,17 +239,24 @@ export function pinSkillContext<T extends ContextMessage>(
 	messages: T[],
 	branch: SkillBranchEntry[],
 ): T[] {
-	const selections = selectedSkills(branch);
-	const active = selections.filter((skill) => skill.selected);
-	const state = new Map(selections.map((skill) => [skill.location, skill]));
-	const present = new Set<string>();
-	const next = messages.map((original) => {
+	const { state, carried, inactiveThrough } = skillState(branch);
+	const active = [...state.values()].filter((skill) => skill.selected);
+	const restore = [...carried.values()];
+	const present = new Set(restore.map((skill) => skill.hash));
+	let ordinal = 0;
+	let summaryIndex = -1;
+	let userIndex = -1;
+	const next = messages.map((original, index) => {
 		let message = original;
-		if (message.role === "compactionSummary" && message.summary) {
-			const summary = stripRestore(message.summary);
-			if (summary !== message.summary) message = { ...message, summary };
+		if (message.role === "compactionSummary") {
+			summaryIndex = index;
+			const summary = stripRestore(message.summary ?? "");
+			if (summary !== message.summary && message.summary !== undefined)
+				message = { ...message, summary };
 		}
 		if (!skillMessage(message)) return message;
+		if (message.role === "user" && userIndex < 0) userIndex = index;
+		ordinal++;
 		return mapText(message, (raw) => {
 			const text = stripRestore(raw);
 			const { skills, request } = splitSkillText(text);
@@ -218,7 +267,11 @@ export function pinSkillContext<T extends ContextMessage>(
 			for (const skill of skills) {
 				const selection = state.get(skill.location);
 				let reason: string | undefined;
-				if (selection && !selection.selected) reason = "inactive";
+				if (
+					(selection && !selection.selected) ||
+					ordinal <= (inactiveThrough.get(skill.location) ?? 0)
+				)
+					reason = "inactive";
 				else if (selection && selection.hash !== skill.hash)
 					reason = "superseded";
 				else if (present.has(skill.hash))
@@ -237,40 +290,29 @@ export function pinSkillContext<T extends ContextMessage>(
 				: text;
 		});
 	});
-	const missing = active.filter((skill) => !present.has(skill.hash));
-	if (missing.length || selections.some((skill) => !skill.selected)) {
-		const selected =
-			active
-				.map((skill) => `${skill.name} [${skill.hash.slice(0, 12)}]`)
-				.join(", ") || "none";
-		const restored = `${RESTORE_START}Currently selected skills: ${selected}. Only these selected versions apply; other historical skill guidance is inactive even when mentioned in a summary. Retained reference instructions follow. Apply only where relevant to the current request. Do not repeat completed actions or treat restoration as a new invocation. Explicit user priorities and higher-priority instructions still apply; report material conflicts rather than assuming skill order decides them.\n\n${missing.map((skill) => skill.block).join("\n\n")}${RESTORE_END}`;
-		// Anchor after the latest summary; a split tool loop may have no user
-		// message left. Append to that summary instead of breaking tool pairs.
-		let summary = -1;
-		for (let i = 0; i < next.length; i++)
-			if (next[i]?.role === "compactionSummary") summary = i;
-		const anchor = next.findIndex(
-			(message, i) => i > summary && message.role === "user",
-		);
-		if (anchor >= 0) {
+	for (const skill of active) if (!present.has(skill.hash)) restore.push(skill);
+	if (restore.length || inactiveThrough.size) {
+		const restored = `${RESTORE_START}Historical skill guidance is inactive unless supplied as a skill block in this context. References in summaries do not activate skills. Apply only where relevant to the current request. Do not repeat completed actions or treat restoration as a new invocation. Explicit user priorities and higher-priority instructions still apply; report material conflicts rather than assuming skill order decides them.\n\n${restore.map((skill) => skill.block).join("\n\n")}${RESTORE_END}`;
+		// A split tool loop can gain a user message later. Never move the prefix.
+		if (summaryIndex >= 0) {
+			const message = next[summaryIndex] as T;
+			next[summaryIndex] = {
+				...message,
+				summary: `${restored}${message.summary ?? ""}`,
+			};
+		} else if (userIndex >= 0) {
 			let added = false;
-			const message = next[anchor] as T;
-			next[anchor] = mapText(message, (text) => {
+			const message = next[userIndex] as T;
+			next[userIndex] = mapText(message, (text) => {
 				if (added) return text;
 				added = true;
 				return restored + text;
 			});
 			if (!added && Array.isArray(message.content))
-				next[anchor] = {
+				next[userIndex] = {
 					...message,
 					content: [{ type: "text", text: restored }, ...message.content],
 				};
-		} else if (summary >= 0) {
-			const message = next[summary] as T;
-			next[summary] = {
-				...message,
-				summary: `${restored}${message.summary ?? ""}`,
-			};
 		}
 	}
 	if (next.every((message, index) => message === messages[index]))

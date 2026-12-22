@@ -52,7 +52,7 @@ command -v bd || true
 command -v lat || true
 ```
 
-Baseline compatibility is Pi 1.10.0 and Node 22.19 or newer. Preserve newer
+Baseline compatibility is Pi 1.11.0 and Node 22.19 or newer. Preserve newer
 compatible versions.
 
 Before changing Pi state:
@@ -60,11 +60,13 @@ Before changing Pi state:
 ```bash
 PI_AGENT_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 mkdir -p "$PI_AGENT_DIR"
-for file in settings.json models.json mcp.json; do
+backup="$(mktemp -d "$PI_AGENT_DIR/before-proper-setup.XXXXXXXX")" || exit 1
+for file in settings.json models.json mcp.json llm-router.json pacify.json; do
   if [ -f "$PI_AGENT_DIR/$file" ]; then
-    cp "$PI_AGENT_DIR/$file" "$PI_AGENT_DIR/$file.before-proper-setup"
+    cp "$PI_AGENT_DIR/$file" "$backup/$file" || exit 1
   fi
 done
+printf 'Private settings backup: %s\n' "$backup"
 ```
 
 If `lat` is missing, ask before using this public install command:
@@ -95,10 +97,12 @@ unpinned sources so `pi update --extensions` can update them later.
 | Source | Choice | What it does |
 | --- | --- | --- |
 | `npm:proper-base` | always | Baseline session behavior for this setup: transcript cleanup, prompt editing and history, image previews, cancellation, session titles, footer layout. |
-| `npm:proper-llm-router` | optional | Picks the model for each session's first task and swaps models when a provider quota runs out. Needs CLIProxyAPI (step 6). |
+| `npm:proper-llm-router` | optional | Routes the first task through Pi's authenticated chat models. CLIProxyAPI quota checks are optional (step 6). |
+| `npm:proper-compact` | optional | Summarizes long sessions and adds branch-scoped transcript recall. |
+| `npm:proper-model-prompts` | optional | Applies built-in and user-defined instructions by model and run mode. |
 | `npm:proper-pacify` | optional | Rewrites your prompt's tone to neutral and direct without changing what it asks for. |
 | `npm:proper-flow` | optional, needs `bd` | Adds `/triage`, `/file`, `/spec`, `/refine`, and `/implement-ready` Beads workflow prompts. Offer only when `command -v bd` succeeds; all five prompts run `bd`. |
-| `npm:@router-for-me/pi-cliproxyapi-provider` | optional | Registers a CLIProxyAPI server as a Pi model provider, plus Fast mode and elapsed/TPS readouts. Required by proper-llm-router. |
+| `npm:@router-for-me/pi-cliproxyapi-provider` | optional | Registers a CLIProxyAPI server as a Pi model provider, plus Fast mode and elapsed/TPS readouts. |
 | `npm:pi-mcp-adapter` | optional | Runs MCP servers, including this repository's `lat mcp`, behind two compact discovery and call tools instead of loading every server tool. |
 | `npm:@vigolium/piolium` | optional | Security-audit bundle: audit extensions, prompts, themes, and specialist skills. |
 | `npm:pi-subagents` | optional | Delegates work to worker, reviewer, scout, researcher, and oracle subagents, with councils, missions, and background runs. |
@@ -119,9 +123,10 @@ Selection rules:
 
 - Offer `npm:proper-flow` only when `bd` exists; otherwise state that it was
   hidden and why.
-- If the user selects `npm:proper-llm-router` without
-  `npm:@router-for-me/pi-cliproxyapi-provider`, say the router needs it and
-  let the user decide.
+- For `proper-flow` parallel workflows, offer `pi-subagents` 0.91.0 or newer
+  with workflow scripts enabled. Do not assume the user chose it.
+- When installing both the CLIProxyAPI provider and `proper-compact`, install
+  the provider first so its proactive compaction hook runs first.
 - Accept "all", "none", or any subset. Never install an unselected package.
 
 Then install exactly the accepted set:
@@ -159,10 +164,14 @@ packages. Run only the pairs for packages the user actually installed:
 pi remove npm:proper-base
 pi remove npm:proper-llm-router
 pi remove npm:proper-pacify
+pi remove npm:proper-compact
+pi remove npm:proper-model-prompts
 pi remove npm:proper-flow
 pi install "$REPO_ROOT/proper-base"
 pi install "$REPO_ROOT/proper-llm-router"
 pi install "$REPO_ROOT/proper-pacify"
+pi install "$REPO_ROOT/proper-compact"
+pi install "$REPO_ROOT/proper-model-prompts"
 pi install "$REPO_ROOT/proper-flow"
 ```
 
@@ -227,58 +236,25 @@ Rules:
 - Do not change `defaultProvider`, `defaultModel`, project trust, telemetry,
   proxy, or tool settings without asking.
 
-## 6. Configure CLIProxyAPI and the router
+## 6. Configure the router and optional CLIProxyAPI provider
 
-Skip this step when the user did not install `proper-llm-router`.
+Use `/login` for the providers the user chose. If they chose CLIProxyAPI,
+use `/login CLIProxyAPI` with their server URL (normally
+`http://127.0.0.1:8317`). The user enters credentials in Pi's login UI.
+Never put real keys in this repository, setup logs, or chat.
 
-The router requires a reachable CLIProxyAPI service and user-supplied
-credentials. If the user does not have one, skip router activation or launch Pi
-with `LLM_ROUTER_OFF=1`. With that variable set, pinned workflow commands such
-as `/implement-ready` open a router confirmation dialog offering to continue
-unrouted or stop; headless sessions proceed unrouted without a dialog.
+If `proper-llm-router` is installed, it registers `llm-router/auto` as a
+virtual model. Do not add it to `models.json`. Remove obsolete manual chat
+placeholders from commented JSON by hand, preserving any image and classifier
+entries. The router uses Pi's authenticated chat models directly.
 
-Add the harmless placeholder model to
-`${PI_CODING_AGENT_DIR:-~/.pi/agent}/models.json`, merging with existing
-providers:
-
-```json
-{
-  "providers": {
-    "llm-router": {
-      "baseUrl": "http://127.0.0.1:1/v1",
-      "api": "openai-completions",
-      "apiKey": "unused",
-      "models": [
-        {
-          "id": "auto",
-          "name": "LLM Router (auto)"
-        }
-      ]
-    }
-  }
-}
-```
-
-Start Pi, then have the user configure the real provider through:
-
-```text
-/login CLIProxyAPI
-```
-
-Ask for:
-
-- CLIProxyAPI base URL, normally `http://127.0.0.1:8317`.
-- Its API key, entered by the user in Pi's login UI.
-
-The router reuses Pi's authenticated `cliproxyapi` models for judging and
-execution. It does not need a second API key or environment variable. Open:
-
-```text
-/llm-router-config
-```
-
-Run **Test judge** in that menu. Never put the real provider key in this
-repository, `models.json`, setup logs, or chat.
+In `/llm-router-config`, choose an available judge, fallback and execution
+models, then run **Test judge** with the user's approval for the provider call.
+Settings live in `llm-router.json` under the active Pi agent directory.
+CLIProxyAPI quota checks require both a threshold and a separate management
+key. Leave them off unless requested. If routing is not ready, start Pi with
+`LLM_ROUTER_OFF=1` on a concrete model. This skips automatic activation;
+selecting `llm-router/auto` explicitly still routes.
 
 ## 7. Configure optional provider-backed tools
 
@@ -375,6 +351,7 @@ Inside Pi, run the command for each installed package:
 /fff-health
 /context usage
 /image-gen list
+/compact-config
 /llm-router-config
 /ponytail-help
 ```

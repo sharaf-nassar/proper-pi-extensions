@@ -146,6 +146,23 @@ test("configuration and model resolution stay deterministic", () => {
 	assert.equal(resolveEffort(luna, "minimal"), "low");
 });
 
+test("default config follows the agent directory selected after module load", () => {
+	const first = join(testDir, "first-profile");
+	const second = join(testDir, "second-profile");
+	try {
+		process.env.PI_CODING_AGENT_DIR = first;
+		saveConfig({ ...DEFAULTS, model: "first" });
+		process.env.PI_CODING_AGENT_DIR = second;
+		assert.deepEqual(loadConfig(), DEFAULTS);
+		saveConfig({ ...DEFAULTS, model: "second" });
+		assert.equal(loadConfig(join(second, "pacify.json")).model, "second");
+		process.env.PI_CODING_AGENT_DIR = first;
+		assert.equal(loadConfig().model, "first");
+	} finally {
+		process.env.PI_CODING_AGENT_DIR = testDir;
+	}
+});
+
 // @lat: [[proper-pacify/tests#Verification#Model request contract]]
 test("pacify sends tone-only instructions and configured request options", async () => {
 	const captured: any[] = [];

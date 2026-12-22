@@ -31,7 +31,7 @@ test("the live AgentSession settings cache follows explicit choices only", async
 	const cwd = mkdtempSync(join(tmpdir(), "sticky-host-"));
 	const settings = SettingsManager.inMemory({
 		defaultProvider: "openai",
-		defaultModel: "gpt-5",
+		defaultModel: "gpt-5.5",
 		defaultThinkingLevel: "medium",
 	});
 	const modelRuntime = await ModelRuntime.create({
@@ -55,7 +55,7 @@ test("the live AgentSession settings cache follows explicit choices only", async
 			},
 		],
 	});
-	const reasoning = modelRuntime.getModel("openai", "gpt-5");
+	const reasoning = modelRuntime.getModel("openai", "gpt-5.5");
 	const nonReasoning = modelRuntime.getModel("openai", "gpt-4o");
 	const placeholder = modelRuntime.getModel("llm-router", "auto");
 	assert.ok(reasoning && nonReasoning && placeholder);
@@ -125,11 +125,11 @@ test("the live AgentSession settings cache follows explicit choices only", async
 		await session.setModel(placeholder);
 		assert.equal(session.thinkingLevel, "off");
 		assert.equal(settings.getDefaultProvider(), "openai");
-		assert.equal(settings.getDefaultModel(), "gpt-5");
+		assert.equal(settings.getDefaultModel(), "gpt-5.5");
 		assert.equal(settings.getDefaultThinkingLevel(), "high");
 
 		settings.setDefaultThinkingLevel("medium");
-		settings.setModelThinkingLevel("openai", "gpt-5", "high");
+		settings.setModelThinkingLevel("openai", "gpt-5.5", "high");
 		await session.setModel(reasoning);
 		assert.equal(session.thinkingLevel, "high");
 		session.setThinkingLevel("high");

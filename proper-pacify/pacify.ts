@@ -22,7 +22,6 @@ import {
 	type RewriteOrigin,
 } from "./host.ts";
 
-const CONFIG_PATH = join(getAgentDir(), "pacify.json");
 const ENTRY_TYPE = "proper-pacify";
 const LINK_TYPE = "proper-pacify-link";
 
@@ -168,7 +167,11 @@ function normalizeConfig(value: unknown): Config {
 	};
 }
 
-export function loadConfig(configPath = CONFIG_PATH): Config {
+function defaultConfigPath(): string {
+	return join(getAgentDir(), "pacify.json");
+}
+
+export function loadConfig(configPath = defaultConfigPath()): Config {
 	try {
 		return normalizeConfig(JSON.parse(readFileSync(configPath, "utf8")));
 	} catch (error) {
@@ -179,10 +182,13 @@ export function loadConfig(configPath = CONFIG_PATH): Config {
 	}
 }
 
-export function saveConfig(config: Config, configPath = CONFIG_PATH): void {
+export function saveConfig(
+	config: Config,
+	configPath = defaultConfigPath(),
+): void {
 	mkdirSync(dirname(configPath), { recursive: true });
 	writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
-	if (configPath === CONFIG_PATH) refreshDisplayConfig(config);
+	if (configPath === defaultConfigPath()) refreshDisplayConfig(config);
 }
 
 function providerRank(provider: string, currentProvider?: string): number {
@@ -309,13 +315,31 @@ function resolveGoogleThinkingLevel(
 		value === "low" ||
 		value === "medium" ||
 		value === "high" ||
-		// Gemini 4 Hydrogen and Neon; every other family tops out at high.
 		value === "xhigh"
 	)
 		return value;
 	throw new Error(
 		`Unsupported Google thinking level mapping for ${model.provider}/${model.id}: ${level}`,
 	);
+}
+
+// Models without Pi 1.11's wire-format metadata retain the older family mapping.
+function legacyGoogleThinkingLevel(
+	id: string,
+	resolved: ReturnType<typeof resolveGoogleThinkingLevel>,
+) {
+	if (/gemini-3(?:\.\d+)?-pro/.test(id))
+		return resolved === "minimal" || resolved === "low" ? "low" : "high";
+	if (/gemma-?4/.test(id))
+		return resolved === "minimal" || resolved === "low" ? "minimal" : "high";
+	if (
+		/gemini-3(?:\.\d+)?-flash/.test(id) ||
+		/gemini(?:-live)?-(?:[4-9]|[1-9]\d)/.test(id) ||
+		id === "gemini-flash-latest" ||
+		id === "gemini-flash-lite-latest"
+	)
+		return resolved;
+	return undefined;
 }
 
 export function completionOptions(
@@ -438,8 +462,7 @@ export function completionOptions(
 		};
 	}
 	if (hasApi(model, "google-generative-ai") || hasApi(model, "google-vertex")) {
-		// Raw requests skip Pi's clamp, so a level the model lacks (max on every
-		// Gemini, minimal on Gemini 4) moves to the nearest one it has.
+		// Raw requests skip the clamp in Pi's simple provider API.
 		const level = effort ? clampThinkingLevel(model, effort) : "off";
 		if (level === "off") return { ...options, thinking: { enabled: false } };
 		const resolved = resolveGoogleThinkingLevel(model, level);
@@ -454,42 +477,28 @@ export function completionOptions(
 			adjusted.maxTokens,
 		);
 		const id = model.id.toLowerCase();
-		const pro = /gemini-3(?:\.\d+)?-pro/.test(id);
-		const gemma = /gemma-?4/.test(id);
-		if (
-			pro ||
-			gemma ||
-			/gemini-3(?:\.\d+)?-flash/.test(id) ||
-			// Gemini 4 and later take discrete levels too, as Pi's own mapping does.
-			/gemini-(?:[4-9]|[1-9]\d)/.test(id) ||
-			id === "gemini-flash-latest" ||
-			id === "gemini-flash-lite-latest"
-		) {
-			const level = pro
-				? resolved === "minimal" || resolved === "low"
-					? "LOW"
-					: "HIGH"
-				: gemma
-					? resolved === "minimal" || resolved === "low"
-						? "MINIMAL"
-						: "HIGH"
-					: (
-							{
-								minimal: "MINIMAL",
-								low: "LOW",
-								medium: "MEDIUM",
-								high: "HIGH",
-								xhigh: "XHIGH",
-							} as const
-						)[resolved];
+		const format = model.compat?.thinkingConfig;
+		const wireLevel =
+			format === "level"
+				? resolved
+				: format === undefined
+					? legacyGoogleThinkingLevel(id, resolved)
+					: undefined;
+		if (wireLevel) {
+			const level = wireLevel.toUpperCase() as Uppercase<typeof wireLevel>;
 			return { ...options, thinking: { enabled: true, level } };
 		}
-		const budgetTokens = id.includes("2.5")
+		// Pi defines fixed budgets only for the 2.5 Pro, Flash and Flash Lite families.
+		const budgetId =
+			format === "budget"
+				? (id.match(/2\.5-(?:pro|flash-lite|flash)/)?.[0] ?? "")
+				: id;
+		const budgetTokens = budgetId.includes("2.5")
 			? {
-					minimal: id.includes("flash-lite") ? 512 : 128,
+					minimal: budgetId.includes("flash-lite") ? 512 : 128,
 					low: 2048,
 					medium: 8192,
-					high: id.includes("pro") ? 32768 : 24576,
+					high: budgetId.includes("pro") ? 32768 : 24576,
 					// Budgets stop at high, as in Pi's own mapping.
 				}[resolved === "xhigh" ? "high" : resolved]
 			: -1;
@@ -735,6 +744,15 @@ export function resolveEffort(
 	effort: Effort | null,
 ): Effort | null {
 	if (!effort) return null;
+	if (
+		hasApi(model, "google-interactions") ||
+		((hasApi(model, "google-generative-ai") ||
+			hasApi(model, "google-vertex")) &&
+			model.compat?.thinkingConfig === "level")
+	) {
+		const level = clampThinkingLevel(model, effort);
+		return level === "off" ? null : level;
+	}
 	const supported = supportedEfforts(model);
 	return supported.includes(effort) ? effort : (supported[0] ?? null);
 }

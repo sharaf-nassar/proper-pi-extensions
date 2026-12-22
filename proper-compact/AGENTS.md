@@ -32,5 +32,5 @@ npm run test:coverage
 
 ## Release
 
-Use the root package-scoped release workflow after maintainer bootstrap.
+Use the root package-scoped release workflow.
 Do not install globally, publish, or configure trust as part of development.

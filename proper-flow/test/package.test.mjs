@@ -85,10 +85,16 @@ test("refine handles selected cards and defaults to the P4 backlog", async () =>
 	assert.match(source, /bd gate resolve <gate-id>/);
 	assert.match(source, /already-retired-covered/);
 	assert.match(source, /absorb --repo <repo>/);
+});
 
+test("spec interpolates the request once and triage follows sibling prompts", async () => {
+	const spec = await readFile(new URL("prompts/spec.md", root), "utf8");
+	assert.equal(spec.match(/\$ARGUMENTS/g)?.length, 1);
 	const triage = await readFile(new URL("prompts/triage.md", root), "utf8");
-	assert.match(triage, /Card refinement/);
-	assert.match(triage, /invoke `\/refine`/);
+	for (const file of ["file.md", "refine.md", "spec.md"]) {
+		assert.ok(triage.includes(`follow \`${file}\``));
+	}
+	assert.doesNotMatch(triage, /invoke `\/(?:file|refine|spec)`/);
 });
 
 test("implement-ready accepts epic, task, or all scopes", async () => {
@@ -141,7 +147,7 @@ test("implement-ready caps and refills a rolling worker pool", async () => {
 test("rolling pools reconcile exact launch and terminal child ids on native wakes", async () => {
 	for (const name of ["implement-ready.md", "refine.md"]) {
 		const source = await readFile(new URL(`prompts/${name}`, root), "utf8");
-		assert.match(source, /subagent\(\{ workflow: true, async: true \}\)/, name);
+		assert.match(source, /subagent_workflow\(\{ async: true \}\)/, name);
 		assert.match(source, /await runs\.all\(items\.map/, name);
 		assert.match(source, /16 KiB/, name);
 		assert.doesNotMatch(source, /args\.items/, name);
@@ -156,9 +162,12 @@ test("rolling pools reconcile exact launch and terminal child ids on native wake
 		assert.match(source, /native\s+completion notice/, name);
 		assert.match(
 			source,
-			/subagent\(\{ action: "status", id: <launch-workflow-id> \}\)/,
+			/subagent_status\(\{ id: <launch-workflow-id> \}\)/,
 			name,
 		);
+		assert.match(source, /subagent_status\(\{ id: <child-run-id> \}\)/, name);
+		assert.match(source, /subagent_reply\(\{ replyTo, message \}\)/, name);
+		assert.match(source, /question id from the notice/, name);
 		assert.match(source, /LAUNCHING_(TASKS|CLUSTERS)/, name);
 		assert.match(source, /never relaunch|do not relaunch/i, name);
 		assert.match(source, /exact ACTIVE run ids|exact ACTIVE statuses/, name);
@@ -166,7 +175,7 @@ test("rolling pools reconcile exact launch and terminal child ids on native wake
 		assert.match(source, /refill\s+immediately|immediately survey/, name);
 		assert.doesNotMatch(
 			source,
-			/subagent_wait|workflowScript|bg_wait\(\{/,
+			/subagent_wait|workflowScript|bg_wait\(\{|subagent\(\{\s*(workflow|action):/,
 			name,
 		);
 	}
@@ -198,21 +207,20 @@ test("launch examples preserve twelve full briefs without workflow args", async 
 					if (name === "implement-ready.md")
 						assert.equal(child.cwd, items[index].cwd);
 				}
-				return children.map(({ key }) => ({
+				return children.map(({ key }, index) => ({
 					key,
 					state: "running",
-					runId: key,
+					runId: `run-${index}`,
 					ok: false,
 				}));
 			},
 		});
 		assert.equal(result.length, 12);
-		assert.ok(
-			result.every(
-				(receipt) =>
-					receipt.state === "running" && receipt.runId === receipt.key,
-			),
-		);
+		for (const [index, receipt] of result.entries()) {
+			assert.equal(receipt.key, items[index].key);
+			assert.equal(receipt.state, "running");
+			assert.equal(receipt.runId, `run-${index}`);
+		}
 	}
 });
 

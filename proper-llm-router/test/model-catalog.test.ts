@@ -57,6 +57,44 @@ test("current catalog routes every arm through direct providers and CPA", async 
 	}
 });
 
+test("Claude 5.6 overrides keep their measured slot and swap partner", async () => {
+	for (const [slot, target, partner] of [
+		["claude-opus-5-5", "claude-opus-5-6", "gpt-6.1-sol"],
+		["claude-sonnet-5-5", "claude-sonnet-5-6", "gpt-6.1-terra"],
+	] as const) {
+		const config = {
+			...cfg,
+			judgeModelOverrides: { [slot]: `anthropic/${target}` },
+		};
+		const judge = async (instructions: string) => {
+			assert.ok(
+				instructions.includes(`anthropic/${target} [selection key: ${slot}]`),
+			);
+			return { model: slot, rationale: "offline compatibility check" };
+		};
+		const models = [{ provider: "openai", id: partner }];
+		const swapped = await route(
+			config,
+			"Review the parser changes",
+			undefined,
+			{ models, judge },
+		);
+		assert.equal(swapped.model, partner);
+		assert.equal(swapped.swapped_from, slot);
+		const direct = await route(config, "Review the parser changes", undefined, {
+			models: [...models, { provider: "anthropic", id: target }],
+			judge,
+		});
+		assert.equal(direct.arm, slot);
+		assert.equal(direct.model, target);
+	}
+});
+
+test("prototype property names are not selectable models", () => {
+	assert.equal(resolveArm("constructor"), null);
+	assert.equal(resolveArm("__proto__"), null);
+});
+
 test("Terra supports pins, overrides, and a missing-model swap", async () => {
 	assert.deepEqual(
 		commandPin(

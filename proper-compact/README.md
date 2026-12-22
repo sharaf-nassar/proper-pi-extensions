@@ -1,7 +1,7 @@
 # proper-compact
 
 [Pi](https://pi.dev) summarizes older conversation to make room for new work.
-In Pi 1.10.0, stock summarization clips each tool result to its first 2,000
+In Pi 1.11.0, stock summarization clips each tool result to its first 2,000
 characters. The final error or test outcome in a long log may never reach the
 summarizer.
 
@@ -211,7 +211,7 @@ npm run typecheck
 npm run test:coverage
 ```
 
-Tests use Pi 1.10.0 compaction/persistence and registry routing with mocked model
+Tests use Pi 1.11.0 compaction/persistence and registry routing with mocked model
 responses. They cover trailing/interior failures, chunk coverage, repeated
 compaction, continuation prompts, thinking exclusion, context-edit provenance,
 plain-text refusals, invalid output, cancellation,
@@ -219,9 +219,7 @@ raw branch-summary/recall semantics, branch-scoped recall, skill recovery,
 and bundled-module loading. No credentials or live provider calls are required.
 
 From the repository root, both pre-commit gates include this package. Release
-configuration uses `proper-compact-v*` tags. First publication requires
-maintainer authentication, environment/tag-policy setup, then npm
-trusted-publisher registration; no publication happens during development.
+configuration uses `proper-compact-v*` tags and npm trusted publishing.
 
 ## Design evidence
 

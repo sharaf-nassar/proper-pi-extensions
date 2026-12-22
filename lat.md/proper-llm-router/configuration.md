@@ -1,6 +1,6 @@
 # Configuration contract
 
-User-facing settings live in `~/.pi/agent/llm-router.json` and are read before every eligible prompt.
+User-facing settings live in `llm-router.json` under Pi's active agent directory and are read before every eligible prompt.
 
 ## Defaults
 
@@ -37,15 +37,15 @@ The file flag is global. Every pi process reads it on `session_start` and `befor
 
 `loadConfig()` merges user settings over defaults while removing obsolete router-owned authentication fields.
 
-It shallow-merges top-level fields and separately merges `judge`. It drops legacy `cpaKeyEnv`, `judge.baseUrl`, and `judge.apiKeyEnv`. Its optional path argument supports isolated checks; normal runtime calls use `~/.pi/agent/llm-router.json`.
+It shallow-merges top-level fields and separately merges `judge`. It drops legacy `cpaKeyEnv`, `judge.baseUrl`, and `judge.apiKeyEnv`. Its optional path argument supports isolated checks; normal reads and writes resolve `getAgentDir()` at call time so `--agent-dir` and `PI_CODING_AGENT_DIR` isolate profiles even after module import. Without an override the path is `~/.pi/agent/llm-router.json`.
 
 Supplying `commandPins` or `judgeModelOverrides` replaces that entire top-level map; entries are not merged individually. Invalid JSON, read failure, or a non-readable file silently returns all defaults.
 
 The loader validates JSON syntax only. It does not check field types, enum values, URL shape, threshold range, command names, or nested object shape; invalid values can survive loading and fail later at their consumer.
 
-`saveConfig()` writes the complete object with two-space indentation. It expects `~/.pi/agent` to exist and does not create parent directories.
+`saveConfig()` writes the complete object with two-space indentation. It expects the active agent directory to exist and replaces the file atomically via a private sibling file, following an existing symlink to its target. A dangling link fails the write and remains in place.
 
-The full JSON editor merges the submitted object over built-in defaults before saving. Deleting a known key in that editor writes its default value back into the file rather than leaving the key absent.
+The full JSON editor omits and preserves the management key; only the dedicated management action changes it in the UI. The editor merges the submitted object over built-in defaults when CPA is available, otherwise over current settings to preserve hidden CPA fields. Deleting a known key in that editor writes its default value back into the file rather than leaving the key absent.
 
 ## Hot reload limits
 
@@ -131,6 +131,6 @@ A key entered in the UI is stored as plaintext in `llm-router.json`. An empty en
 
 ## Rearming command
 
-`/llm-router` switches the session to `llm-router/auto`, whose provider identity re-arms the next eligible input.
+`/llm-router` switches the session to `llm-router/auto`, whose exact provider and ID re-arm the next eligible input.
 
-The next eligible prompt runs the normal `Input precedence` contract in `routing.md`. The command reports an error if the placeholder model is absent from pi's registry.
+The next eligible prompt runs the normal `Input precedence` contract in `routing.md`. The command reports an error if the placeholder model is absent from Pi's registry or the host refuses selection.

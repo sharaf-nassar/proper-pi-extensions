@@ -85,12 +85,13 @@ workflow can publish it.
   repo breaks `~/.beads/` links. Rail state:
   `${XDG_STATE_HOME:-~/.local/state}/bd-orchestrate`; prompt history:
   `~/.pi/agent/proper-history/`; router config:
-  `~/.pi/agent/llm-router.json`.
+  `${PI_CODING_AGENT_DIR:-~/.pi/agent}/llm-router.json`. For probes, isolate
+  both `HOME` and `PI_CODING_AGENT_DIR` before loading any extension.
 - Router self-registers `llm-router/auto` as a Pi virtual model at load
-  and deletes a legacy manual models.json entry for it (JSONC files are
+  and deletes a legacy manual chat entry for it (JSONC files are
   left alone and need a manual edit). Stray
   requests on the placeholder run on the router's `fallbackModel`.
-- Toolchain: Node 22.19+, Pi 1.10.0 tested (proper-llm-router requires
+- Toolchain: Node 22.19+, Pi 1.11.0 tested (proper-llm-router requires
   1.1.0 for Claude Haiku 5.5 in the built-in catalog; proper-pacify requires 0.99.0
   for prompt preflight dispositions; proper-compact and
   proper-model-prompts require 0.87.0), TypeScript 6.

@@ -148,9 +148,8 @@ flow: `survey` is a rail command YOU run directly between pool events.)
    rebase proves only textual integration, and this is what catches two
    individually-green siblings that break each other semantically.
 
-2. Orchestrate as a ROLLING POOL LOOP that YOU drive with the pi-subagents
-   `subagent` tool (this command authorizes delegation). Keep
-   these explicit maps in your run state:
+2. Orchestrate as a ROLLING POOL LOOP with pi-subagents (this command
+   authorizes delegation). Keep these explicit maps in your run state:
 
    - `ACTIVE`: task id → async worker run id, attempt, and worktree.
    - `LAUNCHING_TASKS`: task ids reserved by a launch workflow whose child run
@@ -194,10 +193,11 @@ flow: `survey` is a rail command YOU run directly between pool events.)
      reuses its preserved worktree after passing step 4's retry gate rather
      than claiming or creating it again.
    - Dispatch the refill batch with ONE top-level
-     `subagent({ workflow: true, async: true })` call.
-     Write one `js workflow` fenced script block in the same reply. Build
-     `items` as a JSON literal inside that script, replacing the example below
-     with the preassigned `{key, task, cwd}` records. Each key is stable for
+     `subagent_workflow({ async: true })` call.
+     Write one `js workflow` block in the same reply, with both fences at column
+     one. From codemode, pass the source as `script` instead of a reply block.
+     Build `items` as a JSON literal inside that script using the preassigned
+     `{key, task, cwd}` records. Each key is stable for
      task id + attempt, each task is the complete brief below, and each `cwd`
      is that task's rail-created worktree. Keep full briefs out of `args`,
      whose entire JSON payload is limited to 16 KiB. The script launches one
@@ -219,7 +219,7 @@ flow: `survey` is a rail command YOU run directly between pool events.)
      the child has not completed; `ok` is NOT a launch-success check.
    - Keep `LAUNCHING_TASKS` reserved while the launch workflow runs. Yield for
      its native completion notice, then inspect
-     `subagent({ action: "status", id: <launch-workflow-id> })` and its returned
+     `subagent_status({ id: <launch-workflow-id> })` and its returned
      receipts. Move each task with a `state: "running"` receipt and exact child
      `runId` from `LAUNCHING_TASKS` to `ACTIVE`. For any missing or failed
      receipt, inspect the workflow's exact status and nested child statuses
@@ -233,8 +233,11 @@ flow: `survey` is a rail command YOU run directly between pool events.)
      children wake the parent natively on completion or supervisor attention.
      Do not sleep, poll, or use `bg_wait` for these children. Ignore unrelated
      completion notices and retain every ACTIVE id until its own result settles.
+   - For a blocking supervisor question, match the child to its ACTIVE task,
+     obtain the decision, and send `subagent_reply({ replyTo, message })` using
+     the question id from the notice or `subagent_status({})`. Keep its slot.
    - On each native completion or supervisor wake, inspect exact ACTIVE run ids
-     with `subagent({ action: "status", id: <child-run-id> })` and collect every
+     with `subagent_status({ id: <child-run-id> })` and collect every
      worker now terminal. A terminal worker must provide the JSON result
      described below; retrieve it from that run's result or saved output, then
      process terminal tasks sequentially through the rail. Successful work
@@ -251,9 +254,9 @@ flow: `survey` is a rail command YOU run directly between pool events.)
      scoped frontier has no workable task, or when every remaining task is
      explicitly held, blocked, unacceptable, excluded, stranded, or stuck.
 
-   If pi-subagents is unavailable, work the tasks one at a time yourself under
-   the worker protocol below. You may also take over a narrow repair directly
-   when its root cause and patch are concrete. A direct orchestrator attempt
+   If the pi-subagents workflow tools are unavailable, work the tasks one at
+   a time yourself under the worker protocol below. You may also take over a
+   narrow repair directly when its root cause and patch are concrete. A direct orchestrator attempt
    still uses the task worktree, produces a commit and result JSON, and passes
    every normal rail verification and integration step. Never edit a task
    worktree while its worker is active — stop or reap the worker first.

@@ -28,7 +28,7 @@ Separate outgoing and replacement extension instances prove that no stale API is
 
 ## Sticky defaults fixture
 
-A Pi 1.10.0 host fixture creates a real `AgentSession`, `SettingsManager`, `ModelRuntime`, resource loader, and extension lifecycle around the compatibility adapter.
+A Pi 1.11.0 host fixture creates a real `AgentSession`, `SettingsManager`, `ModelRuntime`, resource loader, and extension lifecycle around the compatibility adapter.
 
 It proves an explicit thinking choice updates the live settings cache and the next model-switch resolver reads it; an automatic switch to a non-reasoning model clamps the session to `off` without redefining the global preference; an explicit `off` persists even when Pi emits no event; a per-model level remains model-local; and selecting `llm-router/auto` persists neither its model identity nor its forced `off`. It also exercises `session_start` activation and `session_shutdown` restoration. A focused config case proves `"stickyDefaults": false` remains independent of sibling proper-base choices.
 
@@ -44,7 +44,7 @@ A session integration fixture seeds a raw `/skill:unslop` invocation from the st
 
 A real pi-tui `Editor` proves Up enters history only from an empty prompt.
 
-With `draft` in the editor, Home then Up leaves the text and the cursor at line 0, column 0 untouched, which is exactly the sequence Pi's own column-0 rule would have turned into a recall. A two-line draft walks Up through its rows, jumps to the line start on the top row, and still never recalls; a single space counts as a draft. Clearing the prompt restores Pi's recall: Up loads the newest entry at line 0, column 0, Up again walks older, and Down returns to the empty draft.
+With `draft` in the editor, Home then Up leaves the text and the cursor at line 0, column 0 untouched, which is exactly the sequence Pi's own column-0 rule would have turned into a recall. A two-line draft walks Up through its rows, jumps to the line start on the top row, and still never recalls; a single space and a newline each count as a draft. Rendering the same multiline draft narrow and wide proves Home first reaches the wrapped row or hard line start, then the prompt start, where Up still preserves the draft. Clearing the prompt restores Pi's recall: Up loads the newest entry at line 0, column 0, Up again walks older, and Down returns to the empty draft.
 
 ## Reverse history search fixture
 
@@ -86,15 +86,21 @@ It asserts that on Linux the fake addon's `getText` and `hasImage` are replaced 
 
 ## Image context fixture
 
-A focused fixture verifies old image bytes leave outbound model context without changing the stored messages.
+Image fixtures verify that earlier turns keep only images needed for same-model replay, without editing stored messages.
 
-It supplies user and tool-result images on both sides of a newer user message. Earlier image blocks become text markers while current-turn images retain their original objects, and assertions against the inputs prove the filter does not mutate session content. A context containing only the current user turn returns by reference as a no-op.
+User and tool images before signed reasoning in the same turn survive. Later images, unsigned turns, failed or aborted calls and provider, API or model mismatches use omission markers. A later signed turn cannot resurrect an omitted image. Split tool loops work without the original user. A no-op returns the original array by reference. Redacted thinking, signed tool calls and Google text signatures preserve images, but ordinary Responses text IDs do not. A real Pi session with an offline stream routes a virtual selection to the same physical model twice, then switches. Only the same-model follow-up receives the image, and shutdown restores the original request handler.
+
+## Post-compaction replay
+
+The real proper-base context hook and Pi's OpenAI Responses serializer preserve the complete input prefix after a split tool loop.
+
+An in-memory session compacts away an invoked skill but retains a tool call and image result. The test appends synthetic signed reasoning, an ordinary follow-up and a repeated invocation. Earlier serialized items remain identical, the image and reasoning are still present, and the skill appears once without the original request. No credentials or inference are involved.
 
 ## Skill context fixture
 
 Focused fixtures verify complete selected skill instructions appear once in outbound context and survive compaction without replaying requests.
 
-Identical bodies preserve the first message by reference; new requests survive deduplication, and changed snapshots supersede older instructions. Multiple leading blocks, string and array content, non-text attachments, and already-transformed contexts remain deterministic. Native SessionManager fixtures exercise omission, plain replacement, skill replacement, repeated context edits, sibling branches and repeated compaction. Split-turn restoration prefixes the summary without inserting messages between tool calls and results. Custom selection controls and successful managed tool results share the branch-derived state; ordinary read results do not become selections. Large selections retain every full instruction during restoration without a character cap, and stored history remains unchanged.
+Identical bodies preserve the first message by reference; new requests survive deduplication, and changed snapshots supersede older instructions. Multiple leading blocks, string and array content, non-text attachments, and already-transformed contexts remain deterministic. Native SessionManager fixtures exercise omission, plain replacement, skill replacement, repeated context edits, sibling branches and repeated compaction. Split-turn restoration stays on the summary as user messages arrive. A native checkpoint combines retained and restored skills, then repeats one and adds another through a tool. The checkpoint stays unchanged, removal clears the body, and reactivation starts at the new invocation. A host fixture verifies that loading a skill after clearing the selection leaves the cleared prefix intact. Custom selection controls and successful managed tool results share the branch-derived state; ordinary read results do not become selections. Large selections retain every full instruction during restoration without a character cap, and stored history remains unchanged.
 
 ## Skill management fixture
 
@@ -134,7 +140,7 @@ The rendering fixture proves the editor returns the same lines and height, the o
 
 A focused lifecycle fixture proves missing descriptions release the overlay immediately and unmounted editors release it after pi's current visibility pass. This guards the overlay-stack condition that otherwise prevents regular/fullscreen TUI mode changes. A measurement case proves a frame without a selected description never re-renders the components below the editor, while a selected description resumes the measurement.
 
-An inline-command fixture verifies slash completion receives only the active command segment after whitespace or on a later line, replaces only that segment, supports command arguments, and ignores URL or path-internal slashes. Its acceptance cases prove Tab-accepting `/mo` into `/model ` reopens suggestions once so the argument menu shows without another keystroke, an Esc dismissal that changes no text stays closed, and an accepted multi-segment file path opens nothing. Its stale-list cases prove a word delete that changes the prompt under a still-open list re-requests suggestions exactly once, while plain backspace — which pi refreshes natively — and text-preserving keys request nothing. A model-completion fixture verifies the empty `/model ` list sorts descending, `opu` removes unrelated candidates and sorts Opus versions descending, `opus 4` requires both terms, and non-model suggestions preserve provider order. Its thinking-argument cases prove a completed `provider/id` reference followed by a space lists all seven levels even under a forced request with the level in effect leading, a partial word narrows them, and a second word naming no level keeps sorting models. Its submission cases prove Enter accepts and submits a selected model, Tab accepts the model and submits nothing while appending the separator and requesting the level menu exactly once, a hand-typed separator requests it again while a space outside a `/model` command requests nothing, Enter on a level submits both arguments as one model-and-level change instead of handing Pi a two-word search, Tab on a level submits the same way because nothing can follow it, and a reference matching no model is passed through to Pi untouched. Its ordering cases prove `/model ` results sort by model ID descending, strict term matches displace fuzzy ones, and a model its provider ranks goes below the unranked ones.
+An inline-command fixture verifies slash completion receives only the active command segment after whitespace or on a later line, replaces only that segment, supports command arguments, and ignores URL or path-internal slashes. Its acceptance cases prove Tab-accepting `/mo` into `/model ` reopens suggestions once so the argument menu shows without another keystroke, an Esc dismissal that changes no text stays closed, and an accepted multi-segment file path opens nothing. Its stale-list cases prove a word delete that changes the prompt under a still-open list re-requests suggestions exactly once, while native Backspace handling and text-preserving keys request no additional refresh. A model-completion fixture verifies the empty `/model ` list sorts descending, `opu` removes unrelated candidates and sorts Opus versions descending, `opus 4` requires both terms, and non-model suggestions preserve provider order. Its thinking-argument cases prove a completed `provider/id` reference followed by a space lists all seven levels even under a forced request with the level in effect leading, a partial word narrows them, and a second word naming no level keeps sorting models. Its submission cases prove Enter accepts and submits a selected model, Tab accepts the model and submits nothing while appending the separator and requesting the level menu exactly once, a hand-typed separator requests it again while a space outside a `/model` command requests nothing, Enter on a level submits both arguments as one model-and-level change instead of handing Pi a two-word search, Tab on a level submits the same way because nothing can follow it, and a reference matching no model is passed through to Pi untouched. Its ordering cases prove `/model ` results sort by model ID descending, strict term matches displace fuzzy ones, and a model its provider ranks goes below the unranked ones. With no literal `opus55` match, the provider's fuzzy Opus-before-Sonnet order survives. A real editor moves Home outside an open model token and confirms that neither Enter nor Tab acts on the stale selection even when the prompt already contains the selected value.
 
 ## Settled transcript fixture
 
@@ -160,7 +166,7 @@ The fixture builds Pi's document/dock shape under a layout root, installs the wr
 
 ## Base keybinding fixture
 
-A session integration fixture applies the real Pi 1.10.0 `KeybindingsManager` to the installed editor factory.
+A session integration fixture applies the real Pi 1.11.0 `KeybindingsManager` to the installed editor factory.
 
 It verifies Ctrl+V and Ctrl+Shift+V both match Pi's clipboard paste action without removing an existing Alt+V alias. Alt+Enter matches prompt newline and no longer matches follow-up queueing, a user's own newline alias survives beside it, and proper-base adds no Shift+Enter of its own; under a user override that chord stops matching, while Pi's untouched defaults keep both Shift+Enter and Ctrl+J. Fullscreen transcript actions claim Ctrl+Shift+Home, Ctrl+Shift+End, Ctrl+Shift+PageUp, and Ctrl+Shift+PageDown instead of unmodified or Shift-only keys; the editor retains its native unmodified bindings; and modern modifier sequences match the intended actions. Navigation fixtures verify a recalled prompt ends at line 0, column 0; Home first reaches a soft-wrapped visible-row start and then the full prompt start, including across a hard newline; and End reaches the logical-line end and then the full prompt end. Reload cases prove native reload reapplies current bindings without losing unrelated user values, fresh code takes over the reload wrapper, a stale disposer cannot remove it, and shutdown restores the exact prior reload method and user bindings.
 
@@ -232,7 +238,7 @@ A second fixture models pi's width-sensitive native render, which silently drops
 
 A third fixture loads proper-base against a temporary agent directory whose catalog marks the model capable, submits `/fast` through the installed editor, and proves the model row gains the warning-colored `fast` tag at the original width with a repaint requested, that a provider row already carrying the tag is not doubled, and that a second `/fast` removes it.
 
-A fourth fixture counts how often pi's native footer render runs behind the decoration. It proves repeated renders at one width reuse the memoized lines and produce identical output without scanning the session again, that a new width still renders because the cached lines cannot be reused across widths, that moving the session leaf id recomputes the totals, and that a new context window on the same model recomputes them too. The first fixture's stub derives its leaf id from the context percentage, mirroring the real invariant that context usage cannot move without an appended entry, compaction, or branch change.
+A real Pi `FooterComponent` receives synthetic Radius response headers through Pi's billing handler. Without moving the leaf, the cost appears with `(sub)`, switches to `(payg)` and disappears when the pool clears. Both labels share the cost color on the path row. Counting `getEntries()` calls proves that repeated frames, the wide re-render, and a resize share one native session scan, while a leaf change and a new limits model each trigger a fresh scan.
 
 ## Early cancellation fixture
 
@@ -290,7 +296,7 @@ Strict compiler and coverage gates keep test fixtures from hiding unsafe assumpt
 
 ## Coverage boundary
 
-Host-boundary fixtures instantiate Pi 1.10.0's real session, settings, model, selector, manager, extension-runner, and editor surfaces.
+Host-boundary fixtures instantiate Pi 1.11.0's real session, settings, model, selector, manager, extension-runner, editor, and footer surfaces.
 
 The sticky-default fixture uses `AgentSession`, `SettingsManager`, `ModelRuntime`, the resource loader, and extension runner. Session search uses Pi's selector and manager, while image history uses pi-tui's `Editor`. These cover settings-cache resolution, lifecycle teardown, selector refiltering, native history state, and Up handling. Session-title, history-seeding, autocomplete, early-cancellation, fullscreen-keybinding, and footer fixtures run the extension's complete lifecycle callbacks against minimal fake API and component trees, and the questionnaire fixture calls its registered `tool_result` handler directly.
 

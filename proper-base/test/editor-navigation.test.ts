@@ -76,12 +76,30 @@ test("Up recalls history only from an empty prompt", () => {
 	editor.handleInput(up);
 	assert.equal(editor.getText(), "first\nsecond");
 
-	// Whitespace is still a draft.
-	editor.setText(" ");
-	editor.render(40);
-	editor.handleInput(home);
-	editor.handleInput(up);
-	assert.equal(editor.getText(), " ");
+	// Home follows the current wrap width, then crosses hard newlines.
+	const multiline = "first\nabcdefghij";
+	for (const [width, col] of [
+		[7, 6],
+		[40, 0],
+	] as const) {
+		editor.setText(multiline);
+		editor.render(width);
+		editor.handleInput(home);
+		assert.deepEqual(editor.getCursor(), { line: 1, col });
+		editor.handleInput(home);
+		assert.deepEqual(editor.getCursor(), { line: 0, col: 0 });
+		editor.handleInput(up);
+		assert.equal(editor.getText(), multiline);
+	}
+
+	// Whitespace and blank lines are still drafts.
+	for (const draft of [" ", "\n"]) {
+		editor.setText(draft);
+		editor.render(40);
+		editor.handleInput(home);
+		editor.handleInput(up);
+		assert.equal(editor.getText(), draft);
+	}
 
 	// An empty prompt recalls, and Up while browsing keeps walking history.
 	editor.setText("");

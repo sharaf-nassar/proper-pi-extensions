@@ -139,10 +139,10 @@ directory to forget all proper-base history.
   right away, such as the model list after `/model`.
 - Word and line deletes (Alt+Backspace, Ctrl+W, Ctrl+U, Ctrl+K) refresh an
   open menu instead of leaving suggestions for text that no longer exists.
-- `/model ` results sort by displayed model ID in descending numeric-aware
-  order. Models their provider ranks as second choices, such as llama.cpp's
-  cached copy of a preset, go last. Typed terms must all match when strict
-  matches exist.
+- `/model ` lists models by displayed ID in descending numeric-aware order,
+  with provider-ranked second choices such as llama.cpp's cached copy of a
+  preset last. Searches keep only models matching every term. If none match
+  literally, Pi's fuzzy ranking decides the order instead.
 - `/model` takes an optional thinking level after the model name, as in
   `/model anthropic/claude-opus-4 high`. Once the model name carries a
   provider slash, the next word completes against Pi's thinking levels; a
@@ -235,10 +235,16 @@ inverse-highlights the complete marker; Backspace removes the whole highlighted
 token. On submit, each marker expands back to the original path the agent can
 read.
 
-Images remain in model context for every tool loop in the turn that introduced
-them. A later user message replaces older image blocks only in the outbound
-context copy, so saved sessions, exports, resumes, and branches retain the
-originals.
+Images stay available throughout the turn that introduced them. On later
+turns, proper-base normally sends a text marker instead. If the same model
+returned replay data after seeing an image in that turn, proper-base keeps the
+image in the request so replay still matches. This includes signed reasoning,
+signed tool calls and Gemini thought signatures attached to text.
+This can increase request size and input cost until compaction drops the
+image. Switching provider, API, or model does not carry this exception across.
+For virtual models, the physical model Pi routes the request to determines
+which images to keep.
+Saved session content never changes.
 
 Under `TERM_PROGRAM=Scribe`, proper-base enables Kitty images and OSC 8
 hyperlinks before Pi's renderer starts, so previews render and Ctrl+click on
@@ -284,8 +290,16 @@ Each selected skill retains a full snapshot and SHA-256 identity. Unchanged
 instructions appear once in outbound context; repeating a workflow command
 still submits its new request. Explicit reinvocation or refresh loads the current
 file and supersedes older instructions. Compaction restores the selected
-snapshots, never silently rereads changed files, and never replays the original
-request. Normal task progress determines which workflow steps remain to do.
+snapshots on the summary itself, never silently rereads changed files, and
+never replays the original request. A follow-up does not move those snapshots
+into the next prompt, even when compaction interrupted a tool loop. Normal
+task progress determines which workflow steps remain to do.
+
+[OpenAI reasoning replay](https://developers.openai.com/api/docs/guides/reasoning)
+depends on the earlier input staying unchanged. Compaction itself, explicit
+skill changes or history edits can still invalidate earlier reasoning. The
+fix prevents additional rewrites on ordinary follow-ups. It cannot recover
+reasoning the provider already discarded.
 
 Manage the working set without starting a model turn:
 
@@ -361,9 +375,8 @@ setting to turn the guard off.
 
 ### Proactive delegation
 
-When pi-subagents' `subagent` tool or its `subagents_enable` loader is active,
-proper-base replaces its rule to delegate only when needed with a proactive
-multi-agent mode. The agent hands independent work that is large enough to
+When pi-subagents' `subagent` tool or an older `subagents_enable` loader is
+active, proper-base adds a proactive multi-agent mode. The agent hands independent work that is large enough to
 justify a fresh context to subagents without waiting to be asked. It keeps sequential steps, small tasks, and edits
 to the same area in the main session, and writes the final answer itself. Your
 own instructions still take priority.
@@ -373,19 +386,21 @@ If the session has scoped models (from `--models`, `enabledModels`, or
 and asks the agent to pick one per task by difficulty and cost. The
 `llm-router/auto` placeholder is left out. Sessions without either tool keep
 their system prompt unchanged. Set `"proactiveDelegation": false` in
-`~/.pi/agent/proper-base.json` to keep pi-subagents' ask-first policy.
+`~/.pi/agent/proper-base.json` to keep pi-subagents' own instructions.
 
 ### Footer
 
 The built-in footer keeps path, branch, cumulative input, output, cache, cost,
 context use, model, and thinking effort visible in two compact rows. Stable
 colors separate the metrics; context changes color above 70% and 90%.
+Pi's `(sub)` and `(payg)` labels stay beside the cost and reflect the current
+model's billing, including a Radius switch to pay-as-you-go mid-turn.
 Supported `max` and router-provided `ultra` effort levels use a slow rainbow
 highlight. Custom replacement footers are not changed.
 
 ## Install
 
-Node 22.19 or newer is required. The package is tested against Pi 1.10.0.
+Node 22.19 or newer is required. The package is tested against Pi 1.11.0.
 
 From npm:
 

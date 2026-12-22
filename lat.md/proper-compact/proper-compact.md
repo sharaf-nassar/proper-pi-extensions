@@ -86,6 +86,6 @@ The menu uses only dialogs supported by TUI and RPC, not custom terminal compone
 
 ## Packaging and evaluation
 
-proper-compact is an independently installable source package with offline tests, strict typechecking, bundled-loader coverage, and repository release/gate integration. Initial publication and trust setup remain maintainer actions.
+proper-compact is an independently installable source package with offline tests, strict typechecking, bundled-loader coverage, and repository release/gate integration. The npm package uses [[lat#Package releases]].
 
 Research behind the policy is recorded in the package README. Installed Pi contracts and executable regression tests support mechanical guarantees; vendor evaluations and preprints motivate, but do not establish, quality or cost superiority. A fixed-model task-level pilot is still required to measure retention, retrieval behavior, prompt-injection outcomes, latency, and total successful-task cost.

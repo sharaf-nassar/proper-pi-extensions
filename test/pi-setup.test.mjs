@@ -15,6 +15,9 @@ const publicPackages = [
 	"@ff-labs/pi-fff",
 	"pi-context-view",
 	"proper-base",
+	"proper-compact",
+	"proper-model-prompts",
+	"proper-llm-router",
 	"proper-flow",
 	"proper-pacify",
 ];
@@ -33,7 +36,11 @@ test("complete Pi setup covers public packages and explicit exclusions", async (
 	assert.match(setup, /ui-ux-pro-max-cli@latest/);
 	assert.match(setup, /skills add cursor\/plugins/);
 	assert.match(setup, /--skill unslop/);
-	assert.match(setup, /proper-llm-router/);
+	assert.match(setup, /registers `llm-router\/auto`/);
+	assert.doesNotMatch(
+		setup,
+		/"llm-router"\s*:|Needs CLIProxyAPI|Required by proper-llm-router/i,
+	);
 	assert.match(setup, /proper-flow\/install\.sh/);
 	assert.match(setup, /npm install --global lat\.md/);
 	assert.match(setup, /npm install --global @beads\/bd/);

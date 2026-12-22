@@ -10,6 +10,8 @@ proper-pacify uses Node's built-in test runner for offline configuration, model-
 
 The fixture verifies defaults, sanitized configuration, provider-qualified lookup, deterministic provider preference, model-supported effort filtering, and unsupported-level clamping.
 
+Switching agent directories after module load keeps the two profiles’ configuration reads and writes separate.
+
 ## Model request contract
 
 The fixture verifies one-call rewriting, immutable tone-only instructions, unchanged model input, configured effort in both the raw and simple option fields, priority options, text extraction, and rejection of truncated output.
@@ -48,7 +50,7 @@ It asserts that input beginning with either bypass command reaches dispatch untr
 
 ## Dispatch priority fixture
 
-The fixture invokes Pi 1.10.0's actual AgentSession prompt dispatch and ExtensionRunner, with a foreign extension registered first.
+The fixture invokes Pi 1.11.0's actual AgentSession prompt dispatch and ExtensionRunner, with a foreign extension registered first.
 
 Its partial host supplies image settings with auto-resizing disabled, keeping opaque-image identity assertions independent of Pi's image preprocessing.
 
@@ -76,9 +78,11 @@ Two identical rewrites retain different originals despite intervening router-sty
 
 ## Provider payload fixture
 
-The fixture normalizes contexts through Pi's public API, calls its actual Anthropic, Bedrock, Google, and Google Interactions serializers, and captures payloads before networking.
+The fixture calls Pi's actual Anthropic, Bedrock, Google Generative AI, Vertex and Interactions serializers and captures their payloads before networking.
 
-Adaptive models receive configured effort, older models receive a bounded thinking budget with answer room, explicit off disables thinking where supported, and managed-effort models retain the host's own adaptive policy. Each rewrite makes one completion call. Serialized Anthropic payloads must retain both the system-role declaration and the operative user-turn contract. Bedrock budget thinking and Google's shared output ceiling leave room for the answer; Google family-specific levels use the raw API's uppercase enum values, including `XHIGH` for Gemini 4 Hydrogen at `xhigh`, which a 2.5 model receives as its `high` budget, and the clamped level for a `max` effort the model lacks. An Interactions payload carries the configured level with answer room, and the model's lowest supported level when effort is null.
+The one-call rewrite carries both its system role and its operative user-turn contract. Budgeted Anthropic and Bedrock requests reserve answer tokens; explicit off disables thinking where supported. Claude Opus and Sonnet 5.6 retain Pi's managed adaptive policy, including a fixed top-level `low` and the configured per-message effort.
+
+Pi 1.11 catalog fixtures verify `XHIGH` for Helium when `max` is stored, `MEDIUM` for Gemini Pro Latest and Vertex Gemini 3.1 Pro, and an explicit 2.5 budget with answer room. A custom alias uses its mapped level; an explicit budget overrides a level-shaped ID and sends `-1` for an unknown budget family. Metadata-free fixtures preserve legacy Pro levels and 2.5 budgets. Google AI Ultra Helium and Hydrogen serialize a direct lowercase level, including the lowest supported level when effort is null.
 
 An isolated source-copy fixture uses the host loader's bundled-mode jiti configuration and virtual public modules, without a nearby node_modules tree. Both Pacify and router load successfully, while an unsupported internal pi-ai import is rejected.
 

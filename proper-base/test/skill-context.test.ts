@@ -10,7 +10,7 @@ import {
 	selectedSkills,
 } from "../src/skill-context.ts";
 
-type Message = { role: string; content?: unknown };
+type Message = { role: string; content?: unknown; summary?: string };
 
 function skillText(name: string, body: string, request?: string): string {
 	const block = `<skill name="${name}" location="/skills/${name}/SKILL.md">\nReferences are relative to /skills/${name}.\n\n${body}\n</skill>`;
@@ -98,13 +98,13 @@ test("compaction carries the newest body back into context", () => {
 	const next = pinSkillContext(messages, [...dropped, ...messages].map(entry));
 
 	assert.equal(next.length, messages.length, "no message is inserted");
-	assert.equal(next[0], messages[0]);
-	const restored = textOf(next[1]);
+	assert.equal(next[1], messages[1]);
+	const restored = next[0]?.summary ?? "";
 	assert.match(restored, /<skill name="audit"/);
 	assert.match(restored, /Body one\./);
 	assert.match(restored, /<skill name="style"/);
 	assert.match(restored, /Style rules\./);
-	assert.match(restored, /keep going$/);
+	assert.doesNotMatch(restored, /restyle it|check the parser/);
 	assert.ok(
 		restored.indexOf("audit") < restored.indexOf("style"),
 		"restored blocks keep invocation order",
@@ -187,11 +187,11 @@ test("native context edit skill replacement survives compaction", () => {
 	manager.appendCompaction("Checkpoint without skills.", null, 1000);
 	manager.appendMessage(nativeUserMessage("Continue."));
 
-	const restored = textOf(pinnedNativeBranch(manager)[1]);
-
+	const pinned = pinnedNativeBranch(manager);
+	const restored = pinned[0]?.summary ?? "";
 	assert.match(restored, /UPDATED_SKILL_SENTINEL/);
 	assert.doesNotMatch(restored, /OLD_SKILL_SENTINEL/);
-	assert.match(restored, /Continue\.$/);
+	assert.equal(textOf(pinned[1]), "Continue.");
 });
 
 test("native context edit latest replacement wins skill carry", () => {
@@ -208,7 +208,7 @@ test("native context edit latest replacement wins skill carry", () => {
 	manager.appendCompaction("Checkpoint without skills.", null, 1000);
 	manager.appendMessage(nativeUserMessage("Continue."));
 
-	const restored = textOf(pinnedNativeBranch(manager)[1]);
+	const restored = pinnedNativeBranch(manager)[0]?.summary ?? "";
 
 	assert.match(restored, /SECOND_EDIT_SENTINEL/);
 	assert.doesNotMatch(restored, /FIRST_EDIT_SENTINEL/);
@@ -281,9 +281,9 @@ test("large selected context retains every instruction without truncation", () =
 		user("keep going"),
 	];
 
-	const restored = textOf(
-		pinSkillContext(messages, [...dropped, ...messages].map(entry))[1],
-	);
+	const restored =
+		pinSkillContext(messages, [...dropped, ...messages].map(entry))[0]
+			?.summary ?? "";
 	for (const name of ["first", "second", "third"])
 		assert.ok(restored.includes(skillText(name, huge)));
 	assert.equal(textOf(messages[1]), "keep going");
@@ -299,19 +299,18 @@ test("restoration retains complete latest versions regardless of aggregate size"
 		user(skillText("b", "b".repeat(20000))),
 		user(skillText("a", "new a ".repeat(4000))),
 	].map(entry);
-	const restored = textOf(pinSkillContext(messages, branch)[1]);
+	const restored = pinSkillContext(messages, branch)[0]?.summary ?? "";
 	assert.match(restored, /<skill name="a"/);
 	assert.match(restored, /<skill name="b"/);
 	assert.doesNotMatch(restored, /old a|truncated/);
 	assert.match(restored, /new a/);
-	assert.match(restored, /keep going$/);
+	assert.equal(textOf(messages[1]), "keep going");
 
-	const exact = textOf(
+	const exact =
 		pinSkillContext(messages, [
 			entry(user(skillText("one", "x".repeat(11900)))),
 			entry(user(skillText("two", "y".repeat(11900)))),
-		])[1],
-	);
+		])[0]?.summary ?? "";
 	assert.doesNotMatch(exact, /truncated/);
 	assert.equal(
 		exact.match(/<skill /g)?.length,
@@ -336,7 +335,8 @@ test("string message content is handled like part arrays", () => {
 		entry(repeat[0] as Message),
 		...compacted.map(entry),
 	]);
-	assert.match(textOf(carried[1]), /<skill name="audit"[\s\S]*keep going$/);
+	assert.match(carried[0]?.summary ?? "", /<skill name="audit"/);
+	assert.equal(carried[1], compacted[1]);
 });
 
 test("plain transcripts are returned untouched", () => {
@@ -386,6 +386,55 @@ test("split-turn compaction restores to the summary without inserting messages b
 	assert.equal(next[2], messages[2]);
 	assert.deepEqual(pinSkillContext(next, branch), next);
 	assert.doesNotMatch(JSON.stringify(next), /completed request/);
+	const followUp = user("do the next task");
+	const replay = pinSkillContext(
+		[...messages, followUp],
+		[...branch, entry(followUp)],
+	);
+	assert.deepEqual(replay.slice(0, next.length), next);
+	assert.equal(replay.at(-1), followUp);
+});
+
+test("a checkpoint keeps its own restoration order across repeated and new skill loads", () => {
+	const manager = SessionManager.inMemory();
+	const invoke = (name: string) =>
+		manager.appendMessage(
+			nativeUserMessage(skillText(name, `${name}_BODY`, `run ${name}`)),
+		);
+	invoke("audit");
+	invoke("style");
+	const kept = invoke("kept");
+	manager.appendCompaction("Progress.", kept, 1000);
+	const initial = pinnedNativeBranch(manager);
+	assert.match(initial[0]?.summary ?? "", /audit_BODY[\s\S]*style_BODY/);
+	assert.doesNotMatch(initial[0]?.summary ?? "", /kept_BODY/);
+	assert.match(textOf(initial[1]), /kept_BODY/);
+	invoke("audit");
+	manager.appendMessage({
+		role: "toolResult",
+		toolName: SKILL_CONTEXT_TOOL,
+		toolCallId: "call",
+		isError: false,
+		timestamp: 1,
+		content: [{ type: "text", text: skillText("added", "NEW_BODY") }],
+	});
+	const replay = pinnedNativeBranch(manager);
+	assert.deepEqual(replay.slice(0, initial.length), initial);
+	assert.match(textOf(replay[2]), /already loaded[\s\S]*run audit/);
+	assert.equal(JSON.stringify(replay).split("audit_BODY").length - 1, 1);
+	assert.match(textOf(replay[3]), /NEW_BODY/);
+	manager.appendCustomEntry(SKILL_CONTEXT_ENTRY, {
+		action: "remove",
+		locations: ["/skills/audit/SKILL.md"],
+	});
+	assert.doesNotMatch(
+		JSON.stringify(pinnedNativeBranch(manager)),
+		/audit_BODY/,
+	);
+	invoke("audit");
+	const reloaded = pinnedNativeBranch(manager);
+	assert.doesNotMatch(reloaded[0]?.summary ?? "", /audit_BODY/);
+	assert.match(textOf(reloaded.at(-1)), /audit_BODY/);
 });
 
 test("control records and native tool-result edits govern the selected set", () => {

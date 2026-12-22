@@ -8,7 +8,7 @@ The proper-llm-router package uses Node's built-in test runner for offline compa
 
 `smoke.ts` points `HOME` at a temporary directory, imports the extension and its public pure functions, runs deterministic assertions, then calls one integrated route with an injected Pi model snapshot and judge runner. The harness verifies that `exemplarsPath` resolves beside the moved extension, accepts an optional CLI task, and requires non-empty verdict fields without credentials or network access.
 
-The temporary home keeps the user's `llm-router.json` out of every fixture. The input and config handlers read that file directly, so a personal fallback or override would otherwise decide whether the smoke passes.
+The temporary home keeps the user's `llm-router.json` out of every fixture. Selecting a different `PI_CODING_AGENT_DIR` after module import must redirect both reads and writes, preserve the original profile and create a private settings file. Saving through a symlink updates its existing target or fails without replacing a dangling link. The input and config handlers read that file directly, so a personal fallback or override would otherwise decide whether the smoke passes.
 
 ## Quota aggregation fixtures
 
@@ -22,7 +22,7 @@ These assertions exercise `quotaBlockedArms()`.
 
 The usage rate-limit fixture verifies that a definitive upstream 429 blocks the exhausted account's lane instead of disabling the threshold gate.
 
-`test/quota-rate-limit.test.ts` runs the real `armAvailability()` path with an injected Pi model snapshot and CPA management responses stubbed at the external boundary. A Claude usage 429 must make Claude arms unavailable at an 80% threshold while leaving Codex arms available.
+`test/quota-rate-limit.test.ts` runs the real `armAvailability()` path with an injected Pi model snapshot and CPA management responses stubbed at the external boundary. A Claude usage 429 must make Claude arms unavailable at an 80% threshold while leaving Codex arms available. This includes CPA overrides targeting dotted and dashed Claude 5.6 IDs in Codex slots, but does not block direct Anthropic targets.
 
 `test/quota-burst-throttle.test.ts` covers the burst-throttle variant in its own file because `armAvailability()` caches usage in module state and each test file gets its own process. A Codex usage body with `allowed: false` and `limit_reached: true` but only 70% window usage must block Codex arms at an 80% threshold while leaving Claude arms available.
 
@@ -48,7 +48,7 @@ The judge usage fixture verifies that judge spend reaches Pi's session usage.
 
 The probes need no credentials and normalize contexts through Pi's public API before serialization. They verify that leading system messages preserve the prompt and `route_model` declaration, not only request options. Responses' forced tool serializes as flat `{ type: "function", name: "route_model" }`.
 
-Anthropic budget thinking reserves answer room and uses automatic tool choice; adaptive models honor their `thinkingLevelMap` effort, and managed-effort models retain the host's adaptive output policy (top-level effort pinned to the cap-safe `low` since Pi 1.5.0) while receiving configured effort in the message policy. Bedrock budget thinking also uses automatic tool choice and reserves answer room. Google fixtures assert supported uppercase thinking levels for Gemini 3 and Gemini 4, including `XHIGH` for an `xhigh` judge effort and the clamped level for a `max` effort the model lacks, and a shared output ceiling large enough for reasoning and the verdict. A Google AI Ultra fixture requires the Interactions payload to carry the lowercase level, that ceiling, and `tool_choice: "any"`; it passes a placeholder `Authorization` header, which that serializer requires before it builds a request.
+The built-in Claude Opus and Sonnet 5.6 judges must allow automatic tool choice and preserve the requested effort in the message policy. Anthropic budget thinking reserves answer room and uses automatic tool choice; adaptive models honor their `thinkingLevelMap` effort, and managed-effort models retain the host's adaptive output policy (top-level effort pinned to the cap-safe `low` since Pi 1.5.0) while receiving configured effort in the message policy. Bedrock budget thinking also uses automatic tool choice and reserves answer room. Google fixtures assert supported uppercase thinking levels for Gemini 3 and Gemini 4, including `XHIGH` for an `xhigh` judge effort and the clamped level for a `max` effort the model lacks, and a shared output ceiling large enough for reasoning and the verdict. Explicit `level` and `budget` metadata must override legacy heuristics for Helium, Pro Latest, Gemini 3.1 Pro and a custom budget override. Google AI Ultra fixtures for Hydrogen and Helium require the Interactions payload to carry the lowercase level, that ceiling, and `tool_choice: "any"`; it passes a placeholder `Authorization` header, which that serializer requires before it builds a request.
 
 Two `openai-completions` fixtures cover the Pi 0.87 behavior change: the adapter now defaults `supportsStrictMode` to false for unknown endpoints. Because `route_model` carries `strict:"require"`, a custom judge endpoint without `compat.supportsStrictMode:true` fails before producing a payload and the router falls back visibly. The absent-compat and explicit-false-compat cases both assert that `judgePayload` rejects with the constrained-sampling error message. These fixtures use a non-Claude model ID, because Claude judges never force the tool. The explicit-true-compat case asserts that the payload keeps `strict: true` and uses the nested Chat Completions function shape (`tool_choice: { type: "function", function: { name: "route_model" } }`), which is distinct from the flat Responses form.
 
@@ -124,7 +124,7 @@ It also verifies that the factory registers exactly one `llm-router/auto` virtua
 
 The migration fixture verifies that an upgrade removes the manual `llm-router/auto` entry from `models.json` without touching other providers, and defers registration until startup.
 
-Missing and commented files stay unchanged. After removal the factory registers nothing; `session_start` refreshes only the `llm-router` provider without network access, registers the virtual model once, reselects it from the stale physical selection, and reports the cleanup.
+Missing and commented files stay unchanged. Both implicit and explicit chat placeholders are removed without dropping image or classifier entries sharing the same ID or their provider configuration. After removal the factory registers nothing; `session_start` refreshes only the `llm-router` provider without network access, registers the virtual model once, reselects it from the stale physical selection, and reports the cleanup. A real offline Pi runtime retains a same-ID classifier and confirms that a shared provider must authenticate for selection; a rejected selection produces an actionable error. Other chat model IDs on the same provider must not trigger a judge call.
 
 ## Trivial input fixture
 
@@ -144,7 +144,7 @@ The masked prompt fixture verifies which text one terminal input adds to a secre
 
 The non-CPA config fixture verifies that CPA-only controls disappear when Pi has no authenticated `cliproxyapi` model.
 
-It records the real `/llm-router-config` menu, requires quota and management-key actions to be absent, opens the JSON editor, and requires `cpaBase`, quota, and management-key fields to be omitted. Its TUI picker case proves Up wraps from the first menu entry to `Done`, and Enter accepts the stored direct judge model and `off` fast setting rather than the first displayed choice.
+It records the real `/llm-router-config` menu, requires quota and management-key actions to be absent, opens the JSON editor, and requires `cpaBase`, quota, and management-key fields to be omitted. With an authenticated CPA model, saving unrelated JSON changes must neither display nor erase the management key. The TUI picker case proves Up wraps from the first menu entry to `Done`, and Enter accepts the stored direct judge model and `off` fast setting rather than the first displayed choice.
 
 ## Startup and resume fixture
 
@@ -160,7 +160,7 @@ It disables routing from an armed session and requires the first menu entry to b
 
 ## Ultra compatibility fixtures
 
-`test/ultra-thinking.test.ts` exercises the reload-safe prototype helpers against fake classes without editing pi internals. Its payload check imports the Pi runtime resolved in the package lock, currently 1.10.0.
+`test/ultra-thinking.test.ts` exercises the reload-safe prototype helpers against fake classes without editing pi internals. Its payload check imports the Pi runtime resolved in the package lock, currently 1.11.0.
 
 It verifies the shared thinking-level list ends in `ultra`, model capability filtering requires a non-empty `thinkingLevelMap.ultra`, native available-level discovery appends `ultra` only for supported models, unsupported transitions clamp to the highest available level, repeated installation does not stack patches, and the editor border reuses pi's maximum-effort theme color. A resolution fixture asserts the module-load shim reached the pinned runtime's real `AgentSession` and `Theme` classes through the public package export — the global patch markers are present and reinstallation takes the idempotent no-op path. A second fixture captures Pi's bundled OpenAI Responses payload before network I/O and verifies the model mapping sends `reasoning.effort: "ultra"`.
 
@@ -170,7 +170,7 @@ The fixture does not instantiate a complete `AgentSession`, settings selector, o
 
 `test/model-catalog.test.ts` verifies all eight current arm keys, default model IDs, and routing through direct providers and CPA.
 
-Every arm must appear in the judge menu and rubric and execute without a swap when available. Terra additionally exercises command pins, provider-qualified overrides, and a missing-model swap to Sonnet. The old GPT-5.6 Terra name retains its Sol successor. Corpus keys must all be current arms, with no invented Terra measurements. The smoke covers Terra's aliases, ambiguous GPT-6.1 fragments, Codex quota blocking, reciprocal Sonnet swaps, and failure when both are unavailable.
+Every arm must appear in the judge menu and rubric and execute without a swap when available. Opus and Sonnet 5.6 execution overrides preserve the original selection keys and swap partners; inherited object properties cannot name arms. Terra additionally exercises command pins, provider-qualified overrides, and a missing-model swap to Sonnet. The old GPT-5.6 Terra name retains its Sol successor. Corpus keys must all be current arms, with no invented Terra measurements. The smoke covers Terra's aliases, ambiguous GPT-6.1 fragments, Codex quota blocking, reciprocal Sonnet swaps, and failure when both are unavailable.
 
 ## Offline integrated route
 

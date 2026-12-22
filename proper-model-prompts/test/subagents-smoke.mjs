@@ -44,10 +44,11 @@ export default function (pi: any) {
 		if (model.id !== "parent-model") return fauxAssistantMessage("child done");
 		const called = context.messages.filter((message: any) => message.role === "toolResult").map((message: any) => message.toolName);
 		if (called.includes("subagent")) return fauxAssistantMessage("parent done");
-		// pi-subagents 0.71 and later start a parent with only its subagents_enable loader active.
-		if (!getCurrentTools(context.messages).some((tool: any) => tool.name === "subagent"))
-			return called.includes("subagents_enable") ? fauxAssistantMessage("subagent unavailable") : call("subagents_enable", {});
-		return call("subagent", JSON.parse(process.env.SUBAGENT_ARGS!));
+		const tools = getCurrentTools(context.messages).map((tool: any) => tool.name);
+		if (tools.includes("subagent")) return call("subagent", JSON.parse(process.env.SUBAGENT_ARGS!));
+		// Older releases may expose only the loader; 0.91 exposes subagent from the start.
+		if (tools.includes("subagents_enable") && !called.includes("subagents_enable")) return call("subagents_enable", {});
+		return fauxAssistantMessage("subagent unavailable");
 	};
 	faux.setResponses(Array.from({ length: 20 }, () => respond));
 	pi.registerProvider("fake", {

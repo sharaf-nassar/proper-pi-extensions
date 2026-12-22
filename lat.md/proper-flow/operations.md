@@ -48,7 +48,9 @@ Prompt execution depends on user-level workflow tools rather than npm dependenci
 
 The commands expect `bd`, formulas under `~/.beads/formulas/`, and the implementation rail at `~/.beads/rail/implement-ready.sh` — the package's own resources after `install.sh link`. Hook-free worktrees use the empty `~/.beads/no-hooks/` directory. `/refine` and `/implement-ready` can use pi-subagents, while proper-llm-router supplies command pins and worker model routing.
 
-`/spec` passes resolved epic and direct-source identifiers into Speckit without precomputing a backlog snapshot; the formula owns the live hierarchy-plus-provenance closure and refreshes it before materialization.
+`/triage` reads the selected sibling template and follows it with the routed input; Pi does not expand nested slash commands. The router sees the typed command, so an inline handoff does not apply a second command pin. On a typed `/file` input, the configured command pin takes precedence over an inline model sentinel.
+
+`/spec` interpolates its input once and passes resolved epic and direct-source identifiers into Speckit without precomputing a backlog snapshot; the formula owns the live hierarchy-plus-provenance closure and refreshes it before materialization.
 
 `/refine` acquires one atomic lock in the common Git directory and runs read-only reconnaissance. Selected mode resolves cards by id or unique title and limits mutation to that exact set. With no selectors, backlog mode snapshots open and deferred P4 ids.
 
@@ -56,7 +58,7 @@ Backlog mode may add a P4 from Speckit's live closure after the baseline; the pa
 
 `/implement-ready` accepts an epic id, a task id or unique title, or `all`. Task titles resolve through Beads search. Single-task mode initializes the descendant-oriented rail with `all`, then filters every survey, dispatch, and report to the resolved task id.
 
-The command defaults to a rolling pool of 12 workers and never exceeds 12. Refill batches launch async pi-subagents children through short `workflow: true` scripts; the parent reserves assigned tasks until exact child run ids are known. Complete worker briefs live as JSON literals in the script rather than in the 16 KiB workflow argument object. Running launch receipts are not successful child results. Native completion notices wake the parent, which retrieves exact terminal results, integrates work through the rail, surveys newly unblocked tasks, and fills open slots without draining active siblings. `/refine` uses the same native-wake and exact-id reconciliation for reconnaissance and cluster pools while the parent owns its Beads lock, source set, and human gates.
+The command defaults to a rolling pool of 12 workers and never exceeds 12. Refill batches launch async children through short pi-subagents 0.91.0 `subagent_workflow({ async: true })` scripts (one same-reply block or explicit `script` from codemode); the parent reserves assigned tasks until exact child run ids are known. Complete worker briefs live as JSON literals in the script rather than in the 16 KiB workflow argument object. Running launch receipts are not successful child results. Native completion notices wake the parent, which uses `subagent_status` with exact workflow and child run ids. It answers blocking `contact_supervisor` requests with `subagent_reply` keyed by question id, retrieves terminal results, integrates work through the rail, surveys newly unblocked tasks, and fills open slots without draining active siblings. `/refine` uses the same native-wake and exact-id reconciliation for reconnaissance and cluster pools while the parent owns its Beads lock, source set, and human gates.
 
 ## Validation
 

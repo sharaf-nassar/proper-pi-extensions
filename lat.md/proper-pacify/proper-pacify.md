@@ -6,7 +6,7 @@ proper-pacify is a Pi package whose extension rewrites user prompt tone before t
 
 The package uses Pi's extension API and authenticated model registry without a service, runtime dependency, or build step.
 
-`pacify.ts` owns configuration, model completion, commands, cancellation, and transcript links. `host.ts` isolates reversible Pi adapters tested against 1.10.0 for pre-command dispatch and message-aware rendering. The published `host-interop.ts` carries the shared submission and wrapper-ownership protocol; it is source-shipped so each package remains independently installable. `test/` includes real-host offline regressions. The package is registered in `.release-me.json` and the npm publishing workflow, so it releases through the same path as every other package; see [[proper-pacify#Installation status]] for the first-publish constraint.
+`pacify.ts` owns configuration, model completion, commands, cancellation, and transcript links. `host.ts` isolates reversible Pi adapters tested against 1.11.0 for pre-command dispatch and message-aware rendering. The published `host-interop.ts` carries the shared submission and wrapper-ownership protocol; it is source-shipped so each package remains independently installable. `test/` includes real-host offline regressions. The package is registered in `.release-me.json` and the npm publishing workflow, so it releases through the same path as every other package; see [[proper-pacify#Installation status]] for the published package.
 
 ## Tone-only contract
 
@@ -16,7 +16,11 @@ An immutable instruction requires preservation of facts, requests, constraints, 
 
 The user-configured tone prompt is additional guidance. It cannot replace the immutable rules. Each eligible prompt makes one rewrite model call. Aborted, non-stop, or empty responses fail instead of becoming the user prompt.
 
-Raw provider options preserve configured thinking: Anthropic receives adaptive effort or a numeric budget; Bedrock retains its `reasoning` field with bounded budgets; Google receives supported uppercase levels (Gemini 3, Gemini 4 and later, and Gemma 4, matching Pi's own family test) or numeric 2.5 budgets, after pi-ai's public `clampThinkingLevel` moves an effort the model lacks to the nearest level it has (`max` to the model's highest, `xhigh` to `high` outside Gemini 4 Hydrogen and Neon, `minimal` to `low` on Gemini 4), and its Interactions API (the Google AI Ultra plan, Pi 1.9.0) a lowercase `thinkingLevel`. Interactions models cannot turn thinking off, so a null effort clamps from `off` to the lowest level the model supports. Other APIs receive the effort as both `reasoningEffort`, which raw streams read, and `reasoning`, which providers registered with only `streamSimple` read; CLIProxyAPI is one, and without that field it silently ran every rewrite at the model's default effort. Thinking allocations reserve answer room and respect model and estimated context ceilings. Small mapping helpers remain package-local because bundled Pi exposes public module roots, not internal pi-ai option modules. Authentication and transport still belong to the host registry. Requests use Pi 0.86's leading system message followed by the text-only user turn, not legacy top-level context fields. The package requires Pi and pi-ai 0.99.0 or newer because its host adapter reports that release's prompt preflight dispositions; the default model has been in the catalog since 0.87.1.
+Anthropic receives adaptive effort or a numeric budget. Claude Opus and Sonnet 5.6 use Pi’s managed adaptive policy: top-level `low` with the requested effort on the message. Bedrock retains its `reasoning` field with bounded budgets.
+
+For Google Generative AI and Vertex, Pi 1.11's `compat.thinkingConfig` selects the wire format. `level` uses the public `clampThinkingLevel`, then the model's `thinkingLevelMap`, and uppercases that value directly (`MEDIUM` on Gemini 3.1 Pro). `budget` selects a fixed budget for a recognized Gemini 2.5 family or `-1` for a dynamic budget. Without the field, older catalogs and custom models retain the previous ID-based mapping, including the Pro and Gemma level restrictions. Google AI Ultra uses a lowercase Interactions level directly; null effort clamps from `off` to the model's lowest supported level.
+
+Other APIs receive the effort as both `reasoningEffort`, which raw streams read, and `reasoning`, which providers registered with only `streamSimple` read; CLIProxyAPI is one, and without that field it silently ran every rewrite at the model's default effort. Thinking allocations reserve answer room and respect model and estimated context ceilings. Small mapping helpers remain package-local because bundled Pi exposes public module roots, not internal pi-ai option modules. Authentication and transport still belong to the host registry. Requests use Pi 0.86's leading system message followed by the text-only user turn, not legacy top-level context fields. The package requires Pi and pi-ai 0.99.0 or newer because its host adapter reports that release's prompt preflight dispositions; the default model has been in the catalog since 0.87.1.
 
 ## Rewrite integrity
 
@@ -64,7 +68,7 @@ Automatic mode reattaches the prompt's images to the transformed result, so the 
 
 Pacification runs before registered command handlers and the input-handler chain for prompts submitted through Pi's `AgentSession.prompt`, `steer`, or `followUp`.
 
-Pi 1.10.0 still executes registered commands before `emitInput`, and has no pre-command extension hook. An input-runner patch cannot provide this ordering. `installHostHooks` therefore wraps all three public `AgentSession` submission boundaries and calls the original only after rewriting. Pi supplies the actual host classes through its virtual coding-agent module, without private filesystem imports.
+Pi 1.11.0 still executes registered commands before `emitInput`, and has no pre-command extension hook. An input-runner patch cannot provide this ordering. `installHostHooks` therefore wraps all three public `AgentSession` submission boundaries and calls the original only after rewriting. Pi supplies the actual host classes through its virtual coding-agent module, without private filesystem imports.
 
 The adapter checks the owning session manager, preserves images and prompt preflight callbacks, which report Pi 0.99's `handled`, `queued`, or `started` disposition only for accepted prompts, and leaves Pi responsible for dispatch, expansion, queueing, authentication, and agent execution. An idle-prompt admission reservation covers preparation only until Pi accepts or rejects its native preflight. A competing idle prompt then fails before it can spend a rewrite call or append an original; the reservation never covers an agent turn. All registered commands bypass that reservation because their handlers may synchronously submit a nested prompt; they still pass through preparation and retain Pi's command-before-busy-check behavior. Cancellation releases the reservation, and unload releases both current and waiting reservations even if a rewrite transport ignores abort. A resumed waiter checks ownership before touching context or starting work. Preflight callbacks report at most once, and never for a rejected prompt; queued steer and follow-up wrappers return `handled` when a rewrite consumes the input. No foreign package is named and installation order does not determine priority.
 
@@ -74,7 +78,7 @@ An `AsyncLocalStorage` scope marks one prepared dispatch. The ordinary input han
 
 Each runtime owns its adapters. Shutdown aborts pending rewrites, clears message/bypass state and stale context references, and restores methods only while it still owns them. Restoration skips inactive participating wrappers underneath it and reinstates the original property descriptor or inheritance, so load-order shutdown cannot reintroduce dead callbacks on repeated reloads. A later foreign wrapper is never overwritten; an inactive wrapper becomes pass-through. Reload installs fresh code and carries only the session override, checked against the continuing manager. Disabling the extension leaves no active rewrite callback. Migration from older releases clears their global runtime so their historical unremovable input wrapper becomes inert.
 
-Remove the dispatch adapter when Pi exposes a public pre-command input hook with ordering guarantees. Real-host tests pin this compatibility boundary to the lockfile's resolved Pi version, currently 1.10.0. Development dependencies follow latest Pi releases.
+Remove the dispatch adapter when Pi exposes a public pre-command input hook with ordering guarantees. Real-host tests pin this compatibility boundary to the lockfile's resolved Pi version, currently 1.11.0. Development dependencies follow latest Pi releases.
 
 ## Automatic mode
 
@@ -128,9 +132,9 @@ The configuration menu title appends the active override so the stored value and
 
 ## Configuration
 
-`/pacify-config` edits `~/.pi/agent/pacify.json` through Pi's standard UI dialogs.
+`/pacify-config` edits `pacify.json` through Pi's standard UI dialogs. Each read and write resolves the active agent directory (default `~/.pi/agent`), because Pi can apply `--agent-dir` after modules load.
 
-The menu selects an authenticated scoped model, model-supported reasoning effort, priority service tier, additional tone prompt, automatic mode, and whether the rendered user message shows the rewrite diff. It filters effort through the model's `thinkingLevelMap`; unsupported stored values clamp to the lowest supported level. Configuration is read before each rewrite.
+The menu selects an authenticated scoped model, model-supported reasoning effort, priority service tier, additional tone prompt, automatic mode, and whether the rendered user message shows the rewrite diff. It filters effort through the model's `thinkingLevelMap`; Google models with `compat.thinkingConfig: "level"` and Interactions models use Pi's level clamp for unsupported stored efforts. Other models fall back to the lowest supported effort. Configuration is read before each rewrite.
 
 Missing files, invalid JSON, and invalid field values use built-in defaults; saves create the parent directory. The default model is `gpt-6-luna`, effort is `medium`, fast and automatic modes are off, and the diff display is on.
 
