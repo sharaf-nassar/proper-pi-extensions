@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.6]
+
+Tested compaction, branch summaries, and transcript recall with Pi 1.11.0. No changes to runtime behavior or configuration.
+
 ## [0.4.5]
 
 Maintenance release for Pi 1.10.0. Compaction and recall behave as in 0.4.4. The package is tested against Pi 1.10.0.

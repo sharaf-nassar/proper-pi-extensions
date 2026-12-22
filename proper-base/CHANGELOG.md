@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.10.0]
+
+Follow-ups keep the earlier request stable when Pi names a session, restores skills after compaction, or replays signed responses. Tested with Pi 1.11.0.
+
+### Fixes
+
+- Restored skills stay on the compaction summary when a new prompt arrives. Repeating a skill preserves the new request without moving or duplicating its instructions.
+- Home works across wrapped lines and paragraphs. Up at the beginning of a draft no longer replaces it with an older prompt.
+- `/model` keeps Pi's fuzzy ranking when no literal matches exist. Accepting a stale suggestion no longer submits the command or adds a space.
+- The footer keeps Radius subscription and pay-as-you-go labels beside the cost and updates them without waiting for the next message.
+
+### Upgrade Notes
+
+Images needed for same-model reasoning replay can stay in requests until compaction removes them. This can increase request size and input costs. Compaction and explicit history edits can still invalidate earlier reasoning.
+
 ## [0.9.0]
 
 `/tokens max` covers GPT-6.3 Astra, and `/model` suggestions put a provider's second-choice models last. The package is tested against Pi 1.10.0.

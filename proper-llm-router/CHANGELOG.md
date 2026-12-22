@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.3.0]
+
+Opus 5.6 and Sonnet 5.6 can serve as judges or execution overrides. Existing routing defaults stay on 5.5. Tested with Pi 1.11.0.
+
+### Fixes
+
+- Gemini judges use the model's declared thinking level or budget. Gemini Helium on Google AI Ultra now receives the selected effort.
+- CLIProxyAPI quota checks follow the target Claude family, including 5.6 overrides.
+- Migrating `llm-router/auto` preserves image and classifier models with the same ID. Pi reports a failed activation if the shared provider needs authentication.
+- The JSON editor keeps the CPA management key hidden and preserves it on save. Use the dedicated management key action to change it.
+
+### Upgrade Notes
+
+`--agent-dir` and `PI_CODING_AGENT_DIR` now select the router's settings directory. Custom profiles no longer share the default profile's `llm-router.json`. Check `/llm-router-config` in each profile before routing.
+
 ## [1.2.0]
 
 Models from the Google AI Ultra plan can serve as the judge. The package is tested against Pi 1.10.0.

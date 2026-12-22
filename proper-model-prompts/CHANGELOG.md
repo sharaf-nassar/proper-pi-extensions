@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.0]
+
+Opus 5.6 and Sonnet 5.6 inherit their respective 5.5 instructions, including unattended guidance in print and JSON runs. Both dotted and hyphenated model IDs work.
+
+The foreground setup prompt recognizes pi-subagents 0.91 and older releases that expose only the startup loader. Tested with Pi 1.11.0.
+
 ## [0.2.4]
 
 Maintenance release for Pi 1.10.0. Prompt selection is unchanged from 0.2.3. The package is tested against Pi 1.10.0.

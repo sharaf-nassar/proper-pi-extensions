@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.1]
+
+Gemini and Vertex rewrites now honor the model's declared thinking format. Gemini 3.1 Pro keeps medium effort, and Gemini Helium uses the nearest supported effort on Google AI Ultra. Tested with Pi 1.11.0, including Opus 5.6 and Sonnet 5.6.
+
+Settings now follow the active Pi agent directory even when `--agent-dir` is applied after startup. Check `/pacify-config` if you use multiple profiles.
+
 ## [1.1.0]
 
 Models from the Google AI Ultra plan honor the configured effort. The package is tested against Pi 1.10.0.
