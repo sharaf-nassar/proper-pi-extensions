@@ -8,6 +8,7 @@ import {
 	truncateToWidth,
 	visibleWidth,
 } from "@earendil-works/pi-tui";
+import { renderAssistantWithLinks } from "./file-links.ts";
 
 const INSTALLED = Symbol.for("pi-proper-base.transcript-cleanup");
 const SGR_MOUSE_TAIL = /^\[<(\d+);(\d+);(\d+)([Mm])$/;
@@ -266,7 +267,9 @@ function renderActive(
 		const hitStart = state.pendingHits.length;
 		const native = isUserBoundary(child)
 			? renderExpandable(child, width, state)
-			: child.render(width);
+			: componentName(child) === "AssistantMessageComponent"
+				? renderAssistantWithLinks(child, width, state.ctx.cwd)
+				: child.render(width);
 		output[index] =
 			state.completed.has(child) && hasTextBelow
 				? renderGroup([child], width, state, [], 0)
@@ -524,7 +527,7 @@ function renderAssistantContent(
 	const { errorMessage: _errorMessage, ...rest } = message;
 	assistant.updateContent({ ...rest, content, stopReason: "stop" }, false);
 	try {
-		const lines = assistant.render(width);
+		const lines = renderAssistantWithLinks(assistant, width, state.ctx.cwd);
 		cache.lines.set(key, lines);
 		return lines;
 	} finally {

@@ -252,6 +252,18 @@ any row of a wrapped link opens the full URL. Other terminals keep Pi's
 detected capabilities. Every row of a wrapped link carries the same OSC 8 id,
 so terminals that group links by id highlight and open it as one link.
 
+Ctrl+click any fragment of a wrapped path as soon as the full path appears
+in an assistant reply, even while the reply is streaming. This works inside
+lists, Markdown tables and blockquotes. Plain clicks still select text.
+Terminals with hyperlink support can open existing absolute Unix paths,
+`~/` paths and paths relative to the session directory.
+Quote paths with spaces or put them in backticks. Math, code blocks and
+explicit Markdown links keep Pi's usual behavior.
+
+References like `src/main.ts:42:5` and `main.ts#L42` use VS Code's URL
+handler when `code` is on `PATH`. Scribe may ask for confirmation. Without
+`code`, the link opens the file without jumping to a line.
+
 On Linux, proper-base reads clipboard text through `wl-paste`, `xclip`, or
 `xsel`, the tools Pi already uses to copy, instead of Pi's native clipboard
 addon. That addon leaks two X connections on every read, and a long session

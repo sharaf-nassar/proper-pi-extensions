@@ -190,7 +190,11 @@ Cases cover the reported blockquote through Pi's native clipboard callback, nest
 
 ## Hyperlink identity fixture
 
-Tagging cases verify anonymous OSC 8 opens gain one stable URI-derived id while everything else passes through.
+Pi's assistant renderer verifies that every wrapped fragment targets the same complete file. Fullscreen mouse tests distinguish generated paths from explicit links, including two links to the same file on one row.
+
+A fullscreen list streams a filename missing its last character, then the complete filename. The first complete frame must write the full URI on both rows, including the unchanged first row. Simulated Ctrl-clicks on each row must open that URI before more text arrives, after another list item appears and after a one-row scroll. Separate fixtures check cached native output at first attachment and filesystem changes at completion with identical text and width.
+
+With visible link targets enabled, a narrow table wraps plain and inline-code paths across at least three rows during streaming, at completion and after resize. The visible table stays identical, each fragment carries the same URI and id, and the linked text excludes padding and neighboring cells. Scope tests cover CRLF blockquotes, math, thinking, explicit links and code. Resolution cases exercise session and home paths, symlink traversal, quoted spaces, URI escaping, source references and per-render hit and miss reuse. Plain presses preserve double-click selection while Ctrl-click and explicit links still activate.
 
 Two rows reopening the same URI receive the same id and a different URI receives a different one, with ST and BEL terminators both preserved. Closes, opens with explicit params, and plain text stay byte-identical. A fake terminal proves installation wraps `write`, reinstallation reuses the live wrapper, tagged output reaches the terminal, and disposal restores the original prototype method so later writes leave links anonymous. A shape without a terminal installs nothing.
 

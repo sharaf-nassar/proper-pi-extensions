@@ -1,7 +1,13 @@
-import type { TUI } from "@earendil-works/pi-tui";
+import {
+	getOsc8LinkAtColumn,
+	hyperlink,
+	type TUI,
+} from "@earendil-works/pi-tui";
+import { installWrapper } from "./host-interop.ts";
 
 const INSTALLED = Symbol.for("pi-proper-base.osc8-link-ids");
 const OSC8_OPEN = "\x1b]8;;";
+const FILE_OPEN = "\x1b]8;id=proper-file-";
 const ESC = "\x1b";
 const BEL = "\x07";
 
@@ -10,7 +16,13 @@ type TerminalWriter = {
 	[INSTALLED]?: () => void;
 };
 
-type TerminalTui = TUI & { terminal?: TerminalWriter };
+type MouseEvent = { button: number; x: number; y: number; release: boolean };
+type TerminalTui = TUI & {
+	terminal?: TerminalWriter;
+	handleSelectionMouseEvent?(event: MouseEvent): void;
+	previousScreen?: string[];
+	pressedUrl?: string | undefined;
+};
 
 /** FNV-1a of the URI in base36. */
 function linkId(uri: string): string {
@@ -20,6 +32,37 @@ function linkId(uri: string): string {
 		hash = Math.imul(hash, 0x01000193);
 	}
 	return (hash >>> 0).toString(36);
+}
+
+export function fileHyperlink(label: string, uri: string): string {
+	return hyperlink(label, uri).replace(
+		OSC8_OPEN,
+		`${FILE_OPEN}${linkId(uri)};`,
+	);
+}
+
+// Pi arms a single-click open on press. Disarm only our generated links,
+// leaving its drag, double-click selection and explicit links alone.
+function guardFileClicks(tui: TerminalTui) {
+	const handle = tui.handleSelectionMouseEvent;
+	if (typeof handle !== "function") return;
+	return installWrapper(
+		tui,
+		"handleSelectionMouseEvent",
+		function (this: TerminalTui, event: MouseEvent) {
+			handle.call(this, event);
+			if (event.release || event.button & 16 || !this.pressedUrl) return;
+			const line = this.previousScreen?.[event.y];
+			if (!line?.includes(FILE_OPEN)) return;
+			// Move the id into the URI for hit testing only. Pi resolves wide cells.
+			const hit = getOsc8LinkAtColumn(
+				line.replaceAll(FILE_OPEN, OSC8_OPEN),
+				event.x,
+			);
+			if (hit === `${linkId(this.pressedUrl)};${this.pressedUrl}`)
+				this.pressedUrl = undefined;
+		},
+	);
 }
 
 /** End of the URI starting at `uriStart`: the position of its BEL or ST
@@ -78,8 +121,10 @@ export function installOsc8LinkIds(tui: TUI): (() => void) | undefined {
 		);
 	};
 	terminal.write = wrapped;
+	const removeGuard = guardFileClicks(tui as TerminalTui);
 
 	const dispose = () => {
+		removeGuard?.();
 		if (terminal.write !== wrapped) return;
 		if (hadOwnMethod) terminal.write = original;
 		else delete (terminal as { write?: unknown }).write;

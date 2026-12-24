@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-
-import type { TUI } from "@earendil-works/pi-tui";
-
+import { type Terminal, type TUI, TuiAltScreen } from "@earendil-works/pi-tui";
 import {
+	fileHyperlink,
 	installOsc8LinkIds,
 	tagAnonymousOsc8Links,
 } from "../src/osc8-link-ids.ts";
@@ -18,6 +17,37 @@ function idOf(data: string): string | undefined {
 	const end = data.indexOf(";", ID_PREFIX.length);
 	return end === -1 ? undefined : data.slice(ID_PREFIX.length, end);
 }
+
+// @lat: [[lat.md/proper-base/tests#Verification#Hyperlink identity fixture]]
+test("plain clicks select generated paths but still activate explicit links to the same file", () => {
+	const uri = "file:///tmp/a.png";
+	const opened: string[] = [];
+	const row = `界 ${fileHyperlink("path", uri)} ${open(uri)}explicit${CLOSE}`;
+	const terminal = { write() {}, rows: 1, columns: 40 } as unknown as Terminal;
+	const tui = new TuiAltScreen(terminal, false, undefined, {
+		copyOnSelect: false,
+		openUrl: (url) => opened.push(url),
+	});
+	tui.requestRender = () => {};
+	const host = tui as any;
+	host.previousScreen = [row];
+	const dispose = installOsc8LinkIds(tui);
+	assert.ok(dispose);
+	const click = (x: number, button = 0) => {
+		for (const release of [false, true])
+			host.handleSelectionMouseEvent({ button, x, y: 0, release });
+	};
+	click(4);
+	assert.deepEqual(opened, []);
+	click(4);
+	assert.equal(host.selectionGranularity, "word");
+	click(9);
+	assert.deepEqual(opened, [uri]);
+	click(4, 16);
+	assert.deepEqual(opened, [uri, uri]);
+	dispose();
+	assert.equal(Object.hasOwn(host, "handleSelectionMouseEvent"), false);
+});
 
 test("anonymous opens gain a stable URI-derived id across rows", () => {
 	const row1 = tagAnonymousOsc8Links(
