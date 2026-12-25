@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.1]
+
+Verified that Claude Opus and Sonnet 5.6 receive the same prompts on Pi 1.12.0 across Bedrock inference profiles, GitHub Copilot and OpenRouter batch models. No prompt text or settings changed.
+
 ## [0.3.0]
 
 Opus 5.6 and Sonnet 5.6 inherit their respective 5.5 instructions, including unattended guidance in print and JSON runs. Both dotted and hyphenated model IDs work.

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.1]
+
+Authentication and access failures now explain what to check and switch to the fallback immediately. The judge retries transient provider errors once. Failed or cancelled responses cannot select a model through a partial tool call, and notices omit raw provider responses.
+
+Tested with Pi 1.12.0. Specify `provider/model-id` to keep a judge, override or fallback on its intended provider as the catalog changes. For saved Bedrock targets using `anthropic.claude-fable-5-1` or `anthropic.claude-fable-5-2`, choose an available `global.` or `us.` variant.
+
 ## [1.3.0]
 
 Opus 5.6 and Sonnet 5.6 can serve as judges or execution overrides. Existing routing defaults stay on 5.5. Tested with Pi 1.11.0.

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.2]
+
+Tested with Pi 1.12.0. To keep rewrites on one provider, select an exact `provider/model-id` in `/pacify-config`. Claude Opus and Sonnet 5.6 IDs use `5-6` on OpenCode and Cloudflare AI Gateway, and `5.6` on GitHub Copilot.
+
+If you saved the removed Bedrock ID `anthropic.claude-fable-5-1` or `anthropic.claude-fable-5-2`, choose an available `global.` or `us.` variant.
+
 ## [1.1.1]
 
 Gemini and Vertex rewrites now honor the model's declared thinking format. Gemini 3.1 Pro keeps medium effort, and Gemini Helium uses the nearest supported effort on Google AI Ultra. Tested with Pi 1.11.0, including Opus 5.6 and Sonnet 5.6.

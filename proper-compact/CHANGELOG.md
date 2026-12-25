@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.7]
+
+Tested compaction, branch summaries and recall with Pi 1.12.0. To keep summaries on one provider when switching models, choose an exact `provider/model-id` in `/compact-config`.
+
+Pi removed the Bedrock IDs `anthropic.claude-fable-5-1` and `anthropic.claude-fable-5-2`. If you saved either one, select an available `global.` or `us.` variant.
+
 ## [0.4.6]
 
 Tested compaction, branch summaries, and transcript recall with Pi 1.11.0. No changes to runtime behavior or configuration.

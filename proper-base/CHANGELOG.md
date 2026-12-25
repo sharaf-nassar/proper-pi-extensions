@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.11.0]
+
+Ctrl+click any part of a wrapped file path in an assistant reply to open the file, even while the reply streams. Plain clicks still select text. In terminals with hyperlink support, paths resolve relative to the session directory, and references like `src/main.ts:42:5` open at the source location when `code` is on `PATH`.
+
+Pi now handles clipboard access directly. The old Linux workaround for the retired clipboard addon is gone. Tested with Pi 1.12.0.
+
 ## [0.10.0]
 
 Follow-ups keep the earlier request stable when Pi names a session, restores skills after compaction, or replays signed responses. Tested with Pi 1.11.0.
