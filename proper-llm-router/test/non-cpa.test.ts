@@ -25,6 +25,15 @@ const originalHome = process.env.HOME;
 const testHome = mkdtempSync(join(tmpdir(), "proper-llm-router-test-"));
 process.env.HOME = testHome;
 delete process.env.PI_CODING_AGENT_DIR; // keep models.json migration in the temp home
+// Session overrides add a menu row before Judge and change startup routing.
+for (const key of ["LLM_ROUTER_OFF", "LLM_ROUTER_ON"]) {
+	const original = process.env[key];
+	delete process.env[key];
+	after(() => {
+		if (original === undefined) delete process.env[key];
+		else process.env[key] = original;
+	});
+}
 const {
 	default: llmRouter,
 	isTrivialInput,
@@ -922,8 +931,6 @@ test("routing switch disables globally and re-enables per session", async () => 
 	});
 	const subagentChild = process.env.PI_SUBAGENT_CHILD;
 	const fanoutChild = process.env.PI_SUBAGENT_FANOUT_CHILD;
-	delete process.env.LLM_ROUTER_ON;
-	delete process.env.LLM_ROUTER_OFF;
 	delete process.env.PI_SUBAGENT_CHILD;
 	delete process.env.PI_SUBAGENT_FANOUT_CHILD;
 	try {

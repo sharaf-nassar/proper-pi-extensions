@@ -116,6 +116,8 @@ It verifies that an extension-origin first input switches away from `llm-router/
 
 The config-menu fixture registers the extension against a minimal pi API and records the real command handler's select menus.
 
+The non-CPA suite clears inherited `LLM_ROUTER_ON` and `LLM_ROUTER_OFF` before startup and menu tests, then restores both. A session override would insert another row before `Judge` and change the target of keyboard navigation.
+
 It verifies that the top-level menu has one `Judge` entry plus a top-level `Overrides` entry, and that the `Judge` entry opens `Model`, `Effort`, and `Fast` choices. It exits before any picker performs provider work or writes config.
 
 ## Non-CPA routing fixture
