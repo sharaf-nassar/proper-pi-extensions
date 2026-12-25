@@ -42,6 +42,12 @@ The judge usage fixture verifies that judge spend reaches Pi's session usage.
 
 `test/judge-fast.test.ts` registers the extension against a pi API that has `appendUsage`, returns a valid verdict carrying usage from a stubbed `modelRegistry.complete()`, and requires exactly one record of kind `llm-router-judge` naming the resolved judge provider and model with that usage.
 
+## Judge failure fixture
+
+A failed judge response cannot select a model, even if it includes a valid tool call. Record usage for each returned response.
+
+`test/judge-fast.test.ts` checks that a returned or thrown HTTP 401, a 403 or exhausted quota takes the fallback immediately and explains the remedy without exposing provider text. A transient 503 or a missing verdict permits one more attempt.
+
 ## Provider payload fixtures
 
 `test/judge-provider-payload.test.ts` drives real Pi serializers through the router input handler. `onPayload` stops before network I/O.
@@ -118,6 +124,8 @@ The non-CPA fixture verifies provider-aware model resolution and one complete fi
 
 It checks that unqualified duplicate IDs prefer CPA when available, provider-qualified values resolve exactly, GitHub Copilot's dotted `claude-opus-5.5` serves the hyphenated default ID, and direct Anthropic/OpenAI Codex models handle judge selection, availability, pinned commands, and `pi.setModel()` while the judged fixture rejects every raw network request.
 
+For Opus and Sonnet 5.6, real pi-ai catalog entries verify that qualified targets stay on OpenCode, GitHub Copilot, or Cloudflare AI Gateway. Among those providers, bare IDs in either spelling select Copilot when available; when only the two dashed entries remain, the bare dashed ID selects Cloudflare.
+
 It also verifies that the factory registers exactly one `llm-router/auto` virtual model whose router dispatches a stray request to the configured fallback at the selected thinking level, and fails with a named error when the fallback is not authenticated.
 
 ## Legacy placeholder migration
@@ -160,7 +168,7 @@ It disables routing from an armed session and requires the first menu entry to b
 
 ## Ultra compatibility fixtures
 
-`test/ultra-thinking.test.ts` exercises the reload-safe prototype helpers against fake classes without editing pi internals. Its payload check imports the Pi runtime resolved in the package lock, currently 1.11.0.
+`test/ultra-thinking.test.ts` exercises the reload-safe prototype helpers against fake classes without editing pi internals. Its payload check imports the Pi runtime resolved in the package lock, currently 1.12.0.
 
 It verifies the shared thinking-level list ends in `ultra`, model capability filtering requires a non-empty `thinkingLevelMap.ultra`, native available-level discovery appends `ultra` only for supported models, unsupported transitions clamp to the highest available level, repeated installation does not stack patches, and the editor border reuses pi's maximum-effort theme color. A resolution fixture asserts the module-load shim reached the pinned runtime's real `AgentSession` and `Theme` classes through the public package export — the global patch markers are present and reinstallation takes the idempotent no-op path. A second fixture captures Pi's bundled OpenAI Responses payload before network I/O and verifies the model mapping sends `reasoning.effort: "ultra"`.
 

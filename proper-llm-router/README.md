@@ -51,7 +51,9 @@ are normal task text unless pinned.
   model entry in Pi's registry -- only for endpoints that have been verified to
   accept strict JSON-schema tool calls. The default Responses and Codex judges
   are unaffected.
-- The judge makes at most two 60-second attempts. Pressing Esc cancels judging,
+- The judge makes at most two 60-second attempts. Authentication and access
+  failures go straight to the fallback. Check the judge provider's credentials
+  or model access if you see HTTP 401 or 403. Pressing Esc cancels judging,
   discards the prompt, and leaves routing armed.
 - On Pi 1.8.0 or newer, judge spend is included in Pi's footer cost and
   `/session` totals. Older Pi does not count it.
@@ -116,8 +118,17 @@ routing guidance comes from OpenAI, not inherited GPT-5.6 Terra measurements.
 
 The router resolves each arm against Pi's authenticated models. Unqualified
 model IDs prefer `cliproxyapi` for backward compatibility, then the direct
-provider for that model family. Use `provider/model-id` in overrides or
-`fallbackModel` when the same ID exists under several providers.
+provider for that model family. Claude Opus and Sonnet 5.6 are available through
+OpenCode, GitHub Copilot, and Cloudflare AI Gateway. Use `provider/model-id`
+for `judge.model`, `judgeModelOverrides` and `fallbackModel` to keep each
+selection on its intended provider as the catalog changes. A quota swap or
+fallback can still use another provider. Command pins and task overrides
+select slots, not providers.
+
+Pi 1.12.0 removed the Bedrock catalog entries `anthropic.claude-fable-5-1`
+and `anthropic.claude-fable-5-2`. Replace saved `amazon-bedrock/` targets for
+those IDs with an available `global.` or `us.` variant of the same model,
+for example `amazon-bedrock/global.anthropic.claude-fable-5-1`.
 
 The provider registry is the model-availability source. The CLIProxyAPI provider
 owns its `/v1/models` discovery, authentication, caching, and refresh. When
@@ -223,7 +234,7 @@ modified.
 
 Use Node 22.19 or newer and Pi 1.1.0 or newer. Pi 1.5.0 added the final
 built-in default, GPT-6.1 Terra. The extension and `ultra` compatibility
-layer are tested against Pi 1.11.0.
+layer are tested against Pi 1.12.0.
 
 Install the published package:
 

@@ -29,7 +29,6 @@ import {
 	THINKING_LEVELS,
 } from "./src/autocomplete-details.ts";
 import { installBaseKeybindings } from "./src/base-keybindings.ts";
-import { installClipboardLeakGuard } from "./src/clipboard-guard.ts";
 import { installClipboardSelection } from "./src/clipboard-selection.ts";
 import { commitGuardReason } from "./src/commit-guard.ts";
 import {
@@ -224,8 +223,6 @@ function decodeClearSettings(value: string): ClearSettings | undefined {
 }
 
 export default function (pi: ExtensionAPI) {
-	// @lat: [[lat.md/proper-base/proper-base#proper-base#Clipboard leak guard]]
-	installClipboardLeakGuard();
 	enableScribeCapabilities();
 	// @lat: [[lat.md/proper-base/lifecycle#Prompt history lifecycle#Session listing]]
 	const removeFastSessionList = installFastSessionList(

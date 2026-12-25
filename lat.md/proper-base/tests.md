@@ -28,7 +28,7 @@ Separate outgoing and replacement extension instances prove that no stale API is
 
 ## Sticky defaults fixture
 
-A Pi 1.11.0 host fixture creates a real `AgentSession`, `SettingsManager`, `ModelRuntime`, resource loader, and extension lifecycle around the compatibility adapter.
+A Pi 1.12.0 host fixture creates a real `AgentSession`, `SettingsManager`, `ModelRuntime`, resource loader, and extension lifecycle around the compatibility adapter.
 
 It proves an explicit thinking choice updates the live settings cache and the next model-switch resolver reads it; an automatic switch to a non-reasoning model clamps the session to `off` without redefining the global preference; an explicit `off` persists even when Pi emits no event; a per-model level remains model-local; and selecting `llm-router/auto` persists neither its model identity nor its forced `off`. It also exercises `session_start` activation and `session_shutdown` restoration. A focused config case proves `"stickyDefaults": false` remains independent of sibling proper-base choices.
 
@@ -78,11 +78,9 @@ A focus-return fixture models pi-tui's fullscreen upload cache and viewport inpu
 
 A focused cursor fixture uses a fake editor whose `setText()` moves to prompt end. It proves path-to-marker replacement restores the cursor after the marker and deleting one marker character removes the full marker while restoring its former start position. An editor-navigation fixture proves Left and Right jump across a complete multi-digit marker from either boundary or interior, while movement outside it and malformed marker-like text remain native. A real pi-tui `Editor` fixture places the cursor on a complete marker, observes Pi inverse-highlight the whole token, presses Backspace, and verifies native deletion removes the marker and leaves the cursor at its former start; a zero-id malformed marker retains one-character highlighting. A history fixture recalls an image prompt followed by an older plain prompt and verifies marker replacement does not reset Pi's history index, so repeated Up presses keep moving backward.
 
-## Clipboard leak guard fixture
+## Clipboard backend fixture
 
-The fixture drives `installClipboardLeakGuard` against fake addon modules and the subprocess reader against an empty `PATH`, with no live clipboard or X server.
-
-It asserts that on Linux the fake addon's `getText` and `hasImage` are replaced while `setText` and `getImageBinary` keep their native functions, that the replacement reader supplies awaited text and reports no image, and that a second installation — standing in for `/reload` against pi's same cached module object — keeps the first wrappers instead of stacking. Off Linux the module must never be resolved, and a missing, malformed, or unresolvable addon fails open. The tool reader returns empty text when no clipboard tool exists on `PATH`, for both the X11 and Wayland tool orders.
+A Node resolution hook verifies that importing and activating proper-base never looks up `@mariozechner/clipboard`, including attempts caught by the extension. The fixture needs no native addon or live clipboard.
 
 ## Image context fixture
 
@@ -166,7 +164,7 @@ The fixture builds Pi's document/dock shape under a layout root, installs the wr
 
 ## Base keybinding fixture
 
-A session integration fixture applies the real Pi 1.11.0 `KeybindingsManager` to the installed editor factory.
+A session integration fixture applies the real Pi 1.12.0 `KeybindingsManager` to the installed editor factory.
 
 It verifies Ctrl+V and Ctrl+Shift+V both match Pi's clipboard paste action without removing an existing Alt+V alias. Alt+Enter matches prompt newline and no longer matches follow-up queueing, a user's own newline alias survives beside it, and proper-base adds no Shift+Enter of its own; under a user override that chord stops matching, while Pi's untouched defaults keep both Shift+Enter and Ctrl+J. Fullscreen transcript actions claim Ctrl+Shift+Home, Ctrl+Shift+End, Ctrl+Shift+PageUp, and Ctrl+Shift+PageDown instead of unmodified or Shift-only keys; the editor retains its native unmodified bindings; and modern modifier sequences match the intended actions. Navigation fixtures verify a recalled prompt ends at line 0, column 0; Home first reaches a soft-wrapped visible-row start and then the full prompt start, including across a hard newline; and End reaches the logical-line end and then the full prompt end. Reload cases prove native reload reapplies current bindings without losing unrelated user values, fresh code takes over the reload wrapper, a stale disposer cannot remove it, and shutdown restores the exact prior reload method and user bindings.
 
@@ -300,7 +298,7 @@ Strict compiler and coverage gates keep test fixtures from hiding unsafe assumpt
 
 ## Coverage boundary
 
-Host-boundary fixtures instantiate Pi 1.11.0's real session, settings, model, selector, manager, extension-runner, editor, and footer surfaces.
+Host-boundary fixtures instantiate Pi 1.12.0's real session, settings, model, selector, manager, extension-runner, editor, and footer surfaces.
 
 The sticky-default fixture uses `AgentSession`, `SettingsManager`, `ModelRuntime`, the resource loader, and extension runner. Session search uses Pi's selector and manager, while image history uses pi-tui's `Editor`. These cover settings-cache resolution, lifecycle teardown, selector refiltering, native history state, and Up handling. Session-title, history-seeding, autocomplete, early-cancellation, fullscreen-keybinding, and footer fixtures run the extension's complete lifecycle callbacks against minimal fake API and component trees, and the questionnaire fixture calls its registered `tool_result` handler directly.
 

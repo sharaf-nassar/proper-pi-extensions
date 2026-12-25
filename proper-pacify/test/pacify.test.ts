@@ -3,6 +3,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { CLOUDFLARE_AI_GATEWAY_MODELS } from "@earendil-works/pi-ai/providers/cloudflare-ai-gateway.models";
+import { GITHUB_COPILOT_MODELS } from "@earendil-works/pi-ai/providers/github-copilot.models";
+import { OPENCODE_MODELS } from "@earendil-works/pi-ai/providers/opencode.models";
 import { createHostFixture } from "./host-fixture.ts";
 
 const testDir = mkdtempSync(join(tmpdir(), "proper-pacify-test-"));
@@ -144,6 +147,27 @@ test("configuration and model resolution stay deterministic", () => {
 		"max",
 	]);
 	assert.equal(resolveEffort(luna, "minimal"), "low");
+});
+
+// @lat: [[proper-pacify/tests#Verification#Configuration and model resolution]]
+test("resolveModel uses exact Claude 5.6 catalog IDs and prefers the current provider for bare IDs", () => {
+	for (const family of ["opus", "sonnet"] as const) {
+		const dashed = `claude-${family}-5-6` as const;
+		const dotted = `claude-${family}-5.6` as const;
+		const opencode = OPENCODE_MODELS[dashed];
+		const copilot = GITHUB_COPILOT_MODELS[dotted];
+		const cloudflare = CLOUDFLARE_AI_GATEWAY_MODELS[dashed];
+		const catalog = [opencode, copilot, cloudflare];
+
+		for (const model of catalog) {
+			const pin = `${model.provider}/${model.id}`;
+			assert.equal(resolveModel(pin, catalog, "opencode"), model, pin);
+		}
+		assert.equal(resolveModel(dashed, catalog), cloudflare);
+		assert.equal(resolveModel(dashed, catalog, "opencode"), opencode);
+		assert.equal(resolveModel(dotted, catalog, "opencode"), copilot);
+		assert.equal(resolveModel(`github-copilot/${dashed}`, catalog), undefined);
+	}
 });
 
 test("default config follows the agent directory selected after module load", () => {

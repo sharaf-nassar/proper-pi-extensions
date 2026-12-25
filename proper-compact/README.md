@@ -1,7 +1,7 @@
 # proper-compact
 
 [Pi](https://pi.dev) summarizes older conversation to make room for new work.
-In Pi 1.11.0, stock summarization clips each tool result to its first 2,000
+In Pi 1.12.0, stock summarization clips each tool result to its first 2,000
 characters. The final error or test outcome in a long log may never reach the
 summarizer.
 
@@ -124,10 +124,17 @@ press Escape to close. Cancelling a submenu or input leaves that setting alone;
 invalid limits show a warning and return to the menu.
 
 The model picker lists authenticated models within the session scope and offers
-Current session model. Thinking offers Inherit session. For the input or
-output token limit, enter `auto` or leave the input blank to restore automatic
-budgeting.
-Numeric inputs use tokens, calls, and milliseconds as labelled.
+Current session model. Choose an exact `provider/model-id` to keep summary
+billing on the intended provider when you switch session models.
+
+Pi 1.12.0 removed the Bedrock catalog entries `anthropic.claude-fable-5-1`
+and `anthropic.claude-fable-5-2`. Replace saved `amazon-bedrock/` targets for
+those IDs with an available `global.` or `us.` variant of the same model,
+for example `amazon-bedrock/global.anthropic.claude-fable-5-1`.
+
+Thinking offers Inherit session. For the input or output token limit, enter
+`auto` or leave the input blank to restore automatic budgeting. Numeric inputs
+use tokens, calls, and milliseconds as labelled.
 
 Settings live in `~/.pi/agent/proper-compact.json` (or the corresponding
 `PI_CODING_AGENT_DIR` location). No reload is needed; active summary requests
@@ -211,7 +218,7 @@ npm run typecheck
 npm run test:coverage
 ```
 
-Tests use Pi 1.11.0 compaction/persistence and registry routing with mocked model
+Tests use Pi 1.12.0 compaction/persistence and registry routing with mocked model
 responses. They cover trailing/interior failures, chunk coverage, repeated
 compaction, continuation prompts, thinking exclusion, context-edit provenance,
 plain-text refusals, invalid output, cancellation,

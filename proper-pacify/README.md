@@ -168,7 +168,7 @@ command, a choice such as `A` or `1B 2C`, `yes`, `no`, an alias, a URL, or
 any prompt of at most two words.
 
 Pacification happens before registered command handlers and the input-handler
-chain, regardless of package installation order. Pi 1.11.0 still has no public
+chain, regardless of package installation order. Pi 1.12.0 still has no public
 pre-command hook, so a small compatibility adapter wraps the host's
 `AgentSession.prompt`. Pi still handles dispatch, expansion and queueing.
 Shutdown restores owned adapters and aborts outstanding rewrites; reload
@@ -229,8 +229,19 @@ Missing or invalid values use these defaults:
 ```
 
 The model can be a `provider/model-id` selected from Pi's authenticated model
-registry or an unqualified exact model ID. The effort menu shows only levels
-supported by that model's `thinkingLevelMap`; `null` means no requested effort.
+registry or an unqualified exact model ID. A bare ID prefers the current
+session provider when it offers that exact ID. Use `provider/model-id` to
+keep rewrite billing on the intended provider. For Claude Opus and Sonnet 5.6,
+use the catalog spelling: OpenCode and Cloudflare AI Gateway use `5-6`, and
+GitHub Copilot uses `5.6`.
+
+Pi 1.12.0 removed the Bedrock catalog entries `anthropic.claude-fable-5-1`
+and `anthropic.claude-fable-5-2`. Replace saved `amazon-bedrock/` targets for
+those IDs with an available `global.` or `us.` variant of the same model,
+for example `amazon-bedrock/global.anthropic.claude-fable-5-1`.
+
+The effort menu shows only levels supported by the selected model's
+`thinkingLevelMap`; `null` means no requested effort.
 For Google Generative AI and Vertex models, Pi 1.11's `compat.thinkingConfig`
 selects a thinking level or a token budget, including for custom model IDs.
 With `level`, Pacify clamps the stored effort to a supported level and sends the
@@ -272,7 +283,7 @@ below. Remove any stale direct-file registration so Pi loads one copy.
 ## Development
 
 Use Node 22.19 or newer and Pi 0.99.0 or newer, the first release whose
-prompt preflight reports a dispatch disposition. Tested against Pi 1.11.0;
+prompt preflight reports a dispatch disposition. Tested against Pi 1.12.0;
 development dependencies follow latest Pi releases.
 
 ```bash

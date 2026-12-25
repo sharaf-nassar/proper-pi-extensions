@@ -60,9 +60,6 @@
     "@types/node": "25.9.5",
     "typescript": "6.0.2"
   },
-  "overrides": {
-    "semver@7.8.5": "7.8.6"
-  },
   "pi": {
     "extensions": [
       "./index.ts"

@@ -14,7 +14,7 @@ It works in the main session and inside pi-subagents children, where each child
 gets the prompts for its own model. Foreground children need one setting, which
 the extension offers to add for you; see [Subagents](#subagents).
 
-Requires Pi **0.87.0+** and Node **22.19+**. Tested with Pi **1.11.0**.
+Requires Pi **0.87.0+** and Node **22.19+**. Tested with Pi **1.12.0**.
 
 ## Install
 

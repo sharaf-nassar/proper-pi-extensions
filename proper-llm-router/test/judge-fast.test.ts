@@ -188,6 +188,78 @@ test("judge spend is recorded as session usage", async () => {
 	]);
 });
 
+// @lat: [[lat.md/proper-llm-router/tests#Verification#Judge failure fixture]]
+test("judge failures preserve usage, retry only transient errors and never expose provider bodies", async () => {
+	mkdirSync(join(testHome, ".pi", "agent"), { recursive: true });
+	const config = loadConfig("/__proper-llm-router-missing-config__.json");
+	saveConfig(config);
+	const verdict = {
+		content: [
+			{
+				type: "toolCall",
+				name: "route_model",
+				arguments: { model: "gpt-6-astra", rationale: "fixture" },
+			},
+		],
+	};
+	for (const [message, status, retry, expected] of [
+		[
+			"401 Expired credential. Please sign in again.",
+			undefined,
+			false,
+			/401.*sign in again/i,
+		],
+		["Provider returned error", 401, false, /401.*sign in again/i],
+		["Forbidden", 403, false, /403.*access/i],
+		["429 insufficient_quota", 429, false, /429.*quota/i],
+		["503 Service unavailable", 503, true, /gpt-6-astra/],
+		["", undefined, true, /gpt-6-astra/],
+		["thrown", 401, false, /401.*sign in again/i],
+	] as const) {
+		const notices: string[] = [];
+		const records: unknown[] = [];
+		const switched: string[] = [];
+		const handler = inputHandler({
+			appendUsage: (record: unknown) => records.push(record),
+			async setModel(model: { id: string }) {
+				switched.push(model.id);
+				return true;
+			},
+		});
+		let attempts = 0;
+		await handler(
+			{ text: "implement a specified parser", images: [] },
+			{
+				model: { provider: "llm-router", id: "auto" },
+				modelRegistry: {
+					getAvailable: () => models,
+					find: (_provider: string, id: string) =>
+						models.find((m) => m.id === id),
+					async complete(_model: unknown, _context: unknown, options: any) {
+						if (++attempts > 1) return verdict;
+						if (!message) return { content: [] };
+						if (message === "thrown")
+							throw Object.assign(new Error("private-token"), { status });
+						if (status) options.onResponse?.({ status });
+						return {
+							...verdict,
+							stopReason: "error",
+							errorMessage: `${message}\nAuthorization: Bearer private-token\x1b[31m`,
+						};
+					},
+				},
+				ui: { notify: (text: string) => notices.push(text) },
+			},
+		);
+		assert.equal(attempts, retry ? 2 : 1, message);
+		assert.equal(records.length, message === "thrown" ? 0 : attempts);
+		assert.deepEqual(switched, [retry ? "gpt-6-astra" : config.fallbackModel]);
+		assert.match(notices.at(-1) ?? "", expected);
+		assert.doesNotMatch(notices.join(""), /private-token|Authorization/);
+		assert.ok(!notices.join("").includes("\x1b[31m"));
+	}
+});
+
 // @lat: [[lat.md/proper-llm-router/tests#Verification#Legacy auth config migration]]
 test("obsolete router auth fields are ignored", () => {
 	const configPath = join(testHome, "legacy.json");

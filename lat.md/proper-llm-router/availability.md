@@ -8,7 +8,9 @@ Every routed prompt reads `ctx.modelRegistry.getAvailable()`, excluding only the
 
 That call reports models with valid configured authentication, not live upstream capacity, and providers may serve it from a cached catalogue. Registry availability therefore answers "is this model configured and authenticated", never "does it have quota right now".
 
-A configured target may be a model ID or `provider/model-id`. Unqualified IDs prefer `cliproxyapi` for backward compatibility, then the direct provider for that model family. Exact IDs beat dated `-suffix` or `@suffix` variants. IDs that differ only in dots and hyphens count as exact, so GitHub Copilot's `claude-opus-5.5` serves the `claude-opus-5-5` slot. Provider-qualified values never fall across providers.
+A configured target may be a model ID or `provider/model-id`. Unqualified IDs prefer `cliproxyapi` for backward compatibility, then the direct provider for that model family. Exact IDs beat dated `-suffix` or `@suffix` variants within a provider. IDs that differ only in dots and hyphens count as exact, so GitHub Copilot's `claude-opus-5.5` serves the `claude-opus-5-5` slot. A qualified model ID resolves only on the named provider. An availability swap or fallback selects a separate target, which may use a different provider.
+
+Pi 1.12.0 removed the Bedrock IDs `anthropic.claude-fable-5-1` and `anthropic.claude-fable-5-2`. Replace saved `amazon-bedrock/` targets for either ID with the available `global.` or `us.` variant, such as `amazon-bedrock/global.anthropic.claude-fable-5-1`.
 
 Judged routes resolve overrides for each semantic slot. Command pins and sentinels resolve the arm's default model instead, preserving the override scope in [[configuration#Judge model overrides]]. A missing target marks that arm unavailable before the verdict is applied.
 

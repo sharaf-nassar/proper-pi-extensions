@@ -85,7 +85,7 @@ Automatic activation, profile migration, routing switches and `/llm-router` repo
 
 Notices expose routing state without opening logs.
 
-Green indicates an active judge request. Cyan identifies a clean direct or judged selection. Amber marks swaps, skipped quota checks, unknown sentinels, and cancellation. Errors report judge failure, registry failure, or configuration-test failure.
+Green indicates an active judge request. Cyan identifies a clean direct or judged selection. Amber marks swaps, skipped quota checks, unknown sentinels, and cancellation. Errors report judge failure, registry failure, or configuration-test failure. Both routing and the configuration test show the judge model, available HTTP error status and a short diagnostic. Raw provider bodies and transport exceptions can contain credentials or prompt text and never belong in these notices.
 
 A normal judged notice includes the final model, optional swap origin, optional override source slot, optional skipped-gate warning, elapsed seconds, and a truncated rationale. A pinned-command notice includes the final arm, optional `@effort`, a pinned label, and any quota swap or skipped-check suffix.
 

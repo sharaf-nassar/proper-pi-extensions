@@ -10,6 +10,8 @@ proper-pacify uses Node's built-in test runner for offline configuration, model-
 
 The fixture verifies defaults, sanitized configuration, provider-qualified lookup, deterministic provider preference, model-supported effort filtering, and unsupported-level clamping.
 
+Real pi-ai Opus and Sonnet 5.6 entries verify exact pins across OpenCode, GitHub Copilot, and Cloudflare AI Gateway. A bare dashed ID prefers the current provider when it offers the exact ID and otherwise selects Cloudflare in this catalog slice. A bare dotted ID reaches Copilot even with OpenCode active, and a dashed Copilot pin fails.
+
 Switching agent directories after module load keeps the two profiles’ configuration reads and writes separate.
 
 ## Model request contract
@@ -50,7 +52,7 @@ It asserts that input beginning with either bypass command reaches dispatch untr
 
 ## Dispatch priority fixture
 
-The fixture invokes Pi 1.11.0's actual AgentSession prompt dispatch and ExtensionRunner, with a foreign extension registered first.
+The fixture invokes Pi 1.12.0's actual AgentSession prompt dispatch and ExtensionRunner, with a foreign extension registered first.
 
 Its partial host supplies image settings with auto-resizing disabled, keeping opaque-image identity assertions independent of Pi's image preprocessing.
 

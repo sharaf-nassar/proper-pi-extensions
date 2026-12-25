@@ -444,7 +444,10 @@ test("built-in prompts target Claude and GPT families across provider id forms",
 			const previous = defaults(`anthropic/claude-${family}-5-5`, mode);
 			for (const id of [
 				`anthropic/claude-${family}-5-6`,
+				`amazon-bedrock/global.anthropic.claude-${family}-5-6`,
+				`github-copilot/claude-${family}-5.6`,
 				`openrouter/anthropic/claude-${family}-5.6`,
+				`openrouter/anthropic/claude-${family}-5.6:batch`,
 				`vercel-ai-gateway/anthropic/claude-${family}-5.6-batch`,
 			])
 				assert.deepEqual(defaults(id, mode), previous, `${id} (${mode})`);

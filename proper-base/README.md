@@ -220,8 +220,11 @@ as `editorMouse` and `sessionRail`.
 
 ### Clipboard and model image context
 
-Ctrl+V and Ctrl+Shift+V both use Pi's image-or-text clipboard action. Readable
-clipboard image paths appear as short `[image N]` markers. Image-capable
+Ctrl+V and Ctrl+Shift+V both use Pi's image-or-text clipboard action. Pi owns
+clipboard access on every platform. Since [Pi 0.86.0](https://github.com/earendil-works/pi/pull/9163),
+it uses bundled helpers and platform fallbacks instead of `@mariozechner/clipboard`.
+
+Readable clipboard image paths appear as short `[image N]` markers. Image-capable
 terminals render compact previews; text-only terminals show marker source paths.
 Source metadata and bytes are read asynchronously; oversized sources become
 pixel-bounded PNG thumbnails through `sharp` instead of blocking the editor or
@@ -263,12 +266,6 @@ explicit Markdown links keep Pi's usual behavior.
 References like `src/main.ts:42:5` and `main.ts#L42` use VS Code's URL
 handler when `code` is on `PATH`. Scribe may ask for confirmation. Without
 `code`, the link opens the file without jumping to a line.
-
-On Linux, proper-base reads clipboard text through `wl-paste`, `xclip`, or
-`xsel`, the tools Pi already uses to copy, instead of Pi's native clipboard
-addon. That addon leaks two X connections on every read, and a long session
-eventually hits the X server's client limit, after which paste silently stops
-working. Image paste is unchanged, and macOS and Windows keep the addon.
 
 ### Skill context
 
@@ -412,7 +409,7 @@ highlight. Custom replacement footers are not changed.
 
 ## Install
 
-Node 22.19 or newer is required. The package is tested against Pi 1.11.0.
+Node 22.19 or newer is required. The package is tested against Pi 1.12.0.
 
 From npm:
 

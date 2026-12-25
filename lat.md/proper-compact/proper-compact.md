@@ -42,7 +42,9 @@ Required sections cover goals, constraints, progress, decisions, next steps, cri
 
 ## Provider routing and usage
 
-Model selection uses the current model or an exact authenticated provider/model within session scope.
+Model selection uses the current model or an exact authenticated `provider/model-id` within session scope. An explicit pin keeps summary billing on the intended provider when the session model changes.
+
+Pi 1.12.0 removed the Bedrock IDs `anthropic.claude-fable-5-1` and `anthropic.claude-fable-5-2`. Replace saved `amazon-bedrock/` targets for either ID with the available `global.` or `us.` variant, such as `amazon-bedrock/global.anthropic.claude-fable-5-1`.
 
 A configured ID naming the current model uses the session's copy, so session-adjusted limits such as proper-base `/tokens` windows still bound request planning. Requests use the host registry's provider-aware stream, never extracted credentials or a separate HTTP client.
 

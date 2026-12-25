@@ -73,9 +73,11 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	type AnthropicEffort,
+	type AssistantMessage,
 	type Context,
 	clampThinkingLevel,
 	hasApi,
+	isRetryableAssistantError,
 	type Model,
 	type ThinkingLevel as PiThinkingLevel,
 } from "@earendil-works/pi-ai";
@@ -1338,6 +1340,42 @@ function googleThinkingOptions(model: RegistryModel, effort: string) {
 	};
 }
 
+// Provider bodies can echo credentials or prompt text. Show only known diagnostics.
+function judgeFailure(
+	message: string,
+	status: number | undefined,
+	retry: boolean,
+) {
+	const code =
+		status && status >= 400
+			? status
+			: Number(/^(?:HTTP\s+)?([45]\d\d)\b/i.exec(message)?.[1]);
+	const prefix =
+		Number.isInteger(code) && code >= 400 && code < 600 ? `HTTP ${code}: ` : "";
+	if (
+		code === 401 ||
+		/sign in again|no credentials|no api key|invalid[_ ]api[_ ]key|provider is not configured|unauthorized/i.test(
+			message,
+		)
+	)
+		return {
+			detail: `${prefix}authentication failed. Please sign in again or check the API key.`,
+			retry: false,
+		};
+	if (code === 403)
+		return { detail: `${prefix}check provider and model access`, retry: false };
+	if (message.includes("requires JSON-schema constrained sampling"))
+		return {
+			detail: "route_model requires JSON-schema constrained sampling",
+			retry: false,
+		};
+	if (code === 429)
+		return { detail: `${prefix}check rate limits and quota`, retry };
+	if (/timed out|timeout/i.test(message))
+		return { detail: `${prefix}provider request timed out`, retry };
+	return { detail: `${prefix}provider request failed`, retry };
+}
+
 function registryJudgeRunner(
 	pi: ExtensionAPI,
 	ctx: ExtensionContext,
@@ -1499,45 +1537,69 @@ function registryJudgeRunner(
 
 		let last = "";
 		for (let attempt = 0; attempt < 2; attempt++) {
+			let status: number | undefined;
+			let response: AssistantMessage;
 			try {
-				const response = await ctx.modelRegistry.complete(
-					model,
-					context,
-					options,
-				);
-				// No session message carries judge spend; Pi 1.8.0 adds it to the
-				// footer cost. A session replaced meanwhile only loses the record.
-				try {
-					pi.appendUsage?.({
-						kind: "llm-router-judge",
-						provider: model.provider,
-						model: model.id,
-						usage: response.usage,
-					});
-				} catch {}
-				const call = response.content.find(
-					(part) => part.type === "toolCall" && part.name === "route_model",
-				);
-				const selected =
-					call?.type === "toolCall" ? call.arguments.model : undefined;
-				const rationale =
-					call?.type === "toolCall" ? call.arguments.rationale : undefined;
-				if (
-					typeof selected === "string" &&
-					menu.includes(selected) &&
-					typeof rationale === "string"
-				) {
-					return { model: selected, rationale };
-				}
-				last = "judge returned no valid route_model call";
+				response = await ctx.modelRegistry.complete(model, context, {
+					...options,
+					onResponse: (http) => {
+						status = http.status;
+					},
+				});
 			} catch (e) {
 				if (signal?.aborted) throw new Error("judge cancelled");
-				last = `transport: ${e}`;
+				const failure = judgeFailure(
+					e instanceof Error ? e.message : String(e),
+					e instanceof Error && "status" in e && typeof e.status === "number"
+						? e.status
+						: status,
+					true,
+				);
+				last = failure.detail;
+				if (!failure.retry) break;
+				continue;
 			}
+			// No session message carries judge spend; Pi 1.8.0 adds it to the
+			// footer cost. A session replaced meanwhile only loses the record.
+			try {
+				pi.appendUsage?.({
+					kind: "llm-router-judge",
+					provider: model.provider,
+					model: model.id,
+					usage: response.usage,
+				});
+			} catch {}
+			if (signal?.aborted || response.stopReason === "aborted") {
+				last = "request cancelled";
+				break;
+			}
+			if (response.stopReason === "error") {
+				const failure = judgeFailure(
+					response.errorMessage ?? "",
+					status,
+					isRetryableAssistantError(response),
+				);
+				last = failure.detail;
+				if (!failure.retry) break;
+				continue;
+			}
+			const call = response.content.find(
+				(part) => part.type === "toolCall" && part.name === "route_model",
+			);
+			const selected =
+				call?.type === "toolCall" ? call.arguments.model : undefined;
+			const rationale =
+				call?.type === "toolCall" ? call.arguments.rationale : undefined;
+			if (
+				typeof selected === "string" &&
+				menu.includes(selected) &&
+				typeof rationale === "string"
+			) {
+				return { model: selected, rationale };
+			}
+			last = "judge returned no valid route_model call";
 		}
-		throw new Error(
-			`judge ${model.provider}/${model.id} returned no verdict twice (last: ${last})`,
-		);
+		throw new Error(`judge ${model.provider}/${model.id}: ${last}`);
 	};
 }
 

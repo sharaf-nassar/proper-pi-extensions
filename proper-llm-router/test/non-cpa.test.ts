@@ -12,6 +12,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { CLOUDFLARE_AI_GATEWAY_MODELS } from "@earendil-works/pi-ai/providers/cloudflare-ai-gateway.models";
+import { GITHUB_COPILOT_MODELS } from "@earendil-works/pi-ai/providers/github-copilot.models";
+import { OPENCODE_MODELS } from "@earendil-works/pi-ai/providers/opencode.models";
 import {
 	ModelRegistry,
 	ModelRuntime,
@@ -112,6 +115,29 @@ test("model targets resolve across configured Pi providers", () => {
 		resolveModelTarget("claude-haiku-4-5", withCpa)?.provider,
 		"cliproxyapi",
 	);
+});
+
+// @lat: [[lat.md/proper-llm-router/tests#Verification#Non-CPA routing fixture]]
+test("resolveModelTarget keeps Claude 5.6 catalog pins on their providers", () => {
+	for (const family of ["opus", "sonnet"] as const) {
+		const dashed = `claude-${family}-5-6` as const;
+		const dotted = `claude-${family}-5.6` as const;
+		const opencode = OPENCODE_MODELS[dashed];
+		const copilot = GITHUB_COPILOT_MODELS[dotted];
+		const cloudflare = CLOUDFLARE_AI_GATEWAY_MODELS[dashed];
+		const catalog = [opencode, copilot, cloudflare];
+
+		for (const model of catalog) {
+			const pin = `${model.provider}/${model.id}`;
+			assert.equal(resolveModelTarget(pin, catalog), model, pin);
+		}
+		assert.equal(resolveModelTarget(dashed, catalog), copilot);
+		assert.equal(resolveModelTarget(dotted, catalog), copilot);
+		assert.equal(
+			resolveModelTarget(dashed, [opencode, cloudflare]),
+			cloudflare,
+		);
+	}
 });
 
 // @lat: [[lat.md/proper-llm-router/tests#Verification#Non-CPA routing fixture]]
