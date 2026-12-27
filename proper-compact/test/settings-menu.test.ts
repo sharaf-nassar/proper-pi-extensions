@@ -59,13 +59,12 @@ test("settings menu edits every field and shows persisted current values", async
 			"high",
 			"Input token limit",
 			"Output token limit",
-			"Maximum calls",
 			"Timeout (ms)",
 			"On error",
 			"Cancel (keep original history)",
 			"Done",
 		],
-		["6000", "2048", "8", "10000"],
+		["6000", "2048", "10000"],
 	);
 	await open(f);
 	assert.deepEqual(await loadConfig(f.configPath), {
@@ -74,7 +73,6 @@ test("settings menu edits every field and shows persisted current values", async
 		thinking: "high",
 		maxInputTokens: 6000,
 		maxOutputTokens: 2048,
-		maxCalls: 8,
 		timeoutMs: 10000,
 		onError: "cancel",
 	});
@@ -84,7 +82,6 @@ test("settings menu edits every field and shows persisted current values", async
 		"Thinking: high",
 		"Input token limit: 6000",
 		"Output token limit: 2048",
-		"Maximum calls: 8",
 		"Timeout (ms): 10000",
 		"On error: cancel",
 		"Done",
@@ -150,9 +147,9 @@ test("cancelling or entering invalid limits keeps settings unchanged and menu us
 		[
 			"Model",
 			undefined,
-			"Maximum calls",
-			"Maximum calls",
-			"Maximum calls",
+			"Timeout (ms)",
+			"Timeout (ms)",
+			"Timeout (ms)",
 			"Output token limit",
 			"Done",
 		],
@@ -161,39 +158,40 @@ test("cancelling or entering invalid limits keeps settings unchanged and menu us
 	await open(f);
 	assert.equal(await readFile(f.configPath, "utf8"), before);
 	assert.equal(
-		f.notices.filter((notice) => notice.includes("maxCalls must be an integer"))
-			.length,
+		f.notices.filter((notice) =>
+			notice.includes("timeoutMs must be an integer"),
+		).length,
 		3,
 	);
 });
 
 test("a menu edit merges fresh disk values instead of overwriting unrelated updates", async (t) => {
 	const f = await fixture(t);
-	const { ui } = dialogs(f, ["Maximum calls", "Done"]);
+	const { ui } = dialogs(f, ["Timeout (ms)", "Done"]);
 	ui.input = async () => {
 		await saveConfig(f.configPath, {
 			...DEFAULTS,
 			enabled: false,
 			thinking: "high",
 		});
-		return "6";
+		return "6000";
 	};
 	await open(f);
 	assert.deepEqual(await loadConfig(f.configPath), {
 		...DEFAULTS,
 		enabled: false,
 		thinking: "high",
-		maxCalls: 6,
+		timeoutMs: 6000,
 	});
 });
 
 test("shutdown dismisses menu work without accepting a late dialog response", async (t) => {
 	const f = await fixture(t);
-	const { ui } = dialogs(f, ["Maximum calls"]);
+	const { ui } = dialogs(f, ["Timeout (ms)"]);
 	ui.input = async (_title, _placeholder, options) => {
 		await f.runner.emit({ type: "session_shutdown", reason: "reload" });
 		assert.equal(options.signal.aborted, true);
-		return "16";
+		return "16000";
 	};
 	await open(f);
 	await assert.rejects(readFile(f.configPath), { code: "ENOENT" });

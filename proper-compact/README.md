@@ -1,22 +1,23 @@
 # proper-compact
 
 [Pi](https://pi.dev) summarizes older conversation to make room for new work.
-In Pi 1.12.0, stock summarization clips each tool result to its first 2,000
-characters. The final error or test outcome in a long log may never reach the
-summarizer.
+Stock Pi builds a separate request for that, with each tool result cut to its
+first 2,000 characters, and pays full input price for it.
 
-proper-compact sends the full public text selected for compaction to the
-summarizer and lets the agent retrieve original evidence afterward. Use it for
-long debugging and implementation sessions where an exact failure, constraint,
-or earlier decision matters. Pi's context edits are still respected.
+proper-compact asks the model that did the work instead. It repeats the
+session's last request, which the provider still has cached, and appends one
+instruction. The model sees the whole conversation, and the conversation is
+billed at the cached rate. Three things are then added from the session itself,
+without a model: your messages word for word, the files changed and read, and
+the latest tool calls. Anything left out stays searchable with `compact_recall`.
 
-Choose the summarizer model, reasoning effort, input/output budgets, call limit,
-timeout, and fallback behavior through `/compact-config`. Pi still owns when
-compaction happens and which recent messages remain verbatim. No separate
-history database or service is needed.
+Replayed on real sessions, checkpoints from the cached conversation answered
+more questions about the lost history than stock Pi's in three of four test
+groups, at a quarter to about half of the cost. On the strongest model tested
+the quality difference was small.
 
-Summaries remain lossy. Complete input and access to original evidence do not
-guarantee factual retention, lower cost, or better task performance.
+Summaries remain lossy, and a better checkpoint does not guarantee a better
+result. See [Evaluation](#evaluation) for the method and its limits.
 
 Requires Pi **0.87.0+** and Node **22.19+**.
 
@@ -41,73 +42,77 @@ Then run these commands inside Pi to load the extension and open its settings:
 /compact-config
 ```
 
-Defaults enable compaction with the current session model and low reasoning
-effort. Configuration is optional; continue working normally or run `/compact`
-to compact manually.
+The defaults use the current session model. Configuration is optional; continue
+working normally or run `/compact` to compact manually.
 
 Pi supplies the peer packages. `npm install` is needed only for development.
 Do not run another custom compaction replacement alongside this package:
 Pi's last truthy before-hook result wins, and cancellation short-circuits.
 
-**CLIProxyAPI compatibility:** the installed `@router-for-me/pi-cliproxyapi-provider`
-proactive-compaction controller clears pending synthetic overflow in its own
-before-compaction hook. Load that provider extension **before proper-compact**,
-or configure a different summarizer provider/model. Otherwise, pending overflow
-for the active model can intercept a summary request before the clearing hook
-runs, causing stock fallback or cancellation. A fresh summary session ID does
-not prevent this provider behavior. The extension does not modify vendor state;
-load-order-independent compatibility needs an upstream provider fix.
+**CLIProxyAPI:** load `@router-for-me/pi-cliproxyapi-provider` before
+proper-compact. Its proactive-compaction controller can otherwise answer the
+first summary request with a synthetic overflow, which costs the cached replay;
+the transcript request that follows still produces the checkpoint.
 
 ## Behavior
 
 Native `/compact`, automatic compaction, overflow recovery, and ordinary
-`/tree` summaries use the extension. Pi still owns triggering, retained recent
-messages, cut boundaries, history persistence, and navigation.
+`/tree` summaries use the extension. Pi still owns when compaction happens,
+which recent messages stay, history storage, and navigation. Ordinary requests
+are never changed.
 
-The summarizer receives complete text, tool arguments, result status, and source
-IDs instead of Pi's first-2,000-character tool-result previews. One request is
-used when the source fits. Otherwise, bounded sequential chunks cover every
-serialized character, carrying the validated checkpoint between calls. Input
-that would exceed the configured call count is rejected before inference.
+### Where the checkpoint comes from
 
-Ordinary compaction uses Pi's context-edited projection: omitted messages stay
-omitted, replacement content keeps its original source ID, and the latest edit
-on the active branch wins. Branch summaries deliberately describe raw abandoned
-history, matching stock Pi, so they can include text omitted from model context.
+1. **Cached conversation.** Used when the last request is recent enough to be
+   cached (five minutes unless the model declares otherwise), the summarizer is
+   the session model, and about 10,000 tokens of the window are free. If a
+   replay is billed as new input anyway, the session stops using it. The
+   rebuilt request is checked against the one Pi sent, and is not sent if they
+   differ.
+2. **Transcript.** Otherwise one request carries the conversation as text. Long
+   tool output and arguments keep their beginning and end, clipped just enough
+   to fit. Only if that is not enough are the oldest records dropped, with a
+   marker.
+3. **Stock Pi or cancel,** as configured, if neither produced a valid checkpoint.
 
-The checkpoint is structured and prompted to preserve goals, constraints,
-progress, decisions, next steps, critical context, and artifact/evidence
-references. Split-turn prefixes are identified separately from completed
-history. Prior checkpoints, conversation data, and instructions have separate
-sections. The instructions request a continuation checkpoint without
-reconstructing later messages or declaring unfinished work complete. Partial,
-empty, tool-bearing, malformed, and oversized checkpoints are rejected.
-No ordinary outbound context is pruned, deduplicated, or rewritten.
+### What a checkpoint contains
 
-Images are represented by omission markers; private thinking and provider
-signatures are not sent to the summarizer. Summaries remain lossy. Full input
-coverage and a valid format do **not** guarantee factual retention or resistance
-to malicious instructions in source text.
+- The model's summary: goal, constraints, progress, decisions, next steps,
+  critical context, and evidence.
+- Your messages, quoted from the session on every compaction. The first request
+  and the newest messages win when space is short.
+- Files changed and files read, newest first.
+- Recent tool calls, each with an ID that reopens its output.
+
+These sections use about 25,000 tokens at most, and less on small windows.
+
+Earlier checkpoints stay word for word in front of the new one, without their
+outdated next steps. Details are not reworded at every compaction. Once they
+pass 48 KiB, one request folds them together.
+
+Private thinking and images are never copied into a checkpoint or a transcript.
+The cached conversation contains whatever the provider had already received.
+Compaction and branch summaries respect Pi's context edits. Custom-format
+`/tree` requests go to stock Pi untouched.
 
 ## Recall original evidence
 
 The model can call `compact_recall` without another database or service:
 
 ```text
-compact_recall({"query":"expected owner=42"})
+compact_recall({"query":"replica shard count"})
+compact_recall({"role":"user"})
 compact_recall({"entryId":"returned-entry-id","offset":0,"limit":8000})
 ```
 
-Recall reads original history, not context-edit replacements or omissions.
-Search is literal and case-insensitive over serialized public text. It returns
-at most eight matching entries and a `nextOffset`. Reading an entry returns
-paged serialized text, `totalChars`, and `nextOffset`; the default page is 8,000
-characters and the maximum is 16,000. JSON decoding recovers the original text
-content, including escaped newlines. Offsets count UTF-16 characters in the
-serialized representation. Search offsets count matching entries instead.
-Public-text projections retain their originating `entryId`. If several entries
-have indistinguishable projections, `entryIds` lists candidate sources rather
-than assigning a potentially incorrect ID.
+A query returns the passages that contain the phrase, or else those that contain
+the most of its words. Results are newest first, eight at a time, with a
+`nextOffset`. `role` lists or narrows entries by `user`, `assistant`, or
+`toolResult`. Messages still in context appear only when nothing else matches.
+
+An entry ID returns the original text after one line of offsets. The default
+page is 8,000 characters and the maximum 16,000. Recall reads original history,
+not context-edit replacements or omissions.
 
 Access is limited to the current session's branch and source branches explicitly
 referenced by its branch summaries. No arbitrary files, unrelated branches,
@@ -132,9 +137,11 @@ and `anthropic.claude-fable-5-2`. Replace saved `amazon-bedrock/` targets for
 those IDs with an available `global.` or `us.` variant of the same model,
 for example `amazon-bedrock/global.anthropic.claude-fable-5-1`.
 
-Thinking offers Inherit session. For the input or output token limit, enter
+Thinking offers Inherit session. On models that cannot change effort within a
+conversation without losing the cache, Claude included, the cached request keeps
+the session's effort instead. For the input or output token limit, enter
 `auto` or leave the input blank to restore automatic budgeting. Numeric inputs
-use tokens, calls, and milliseconds as labelled.
+use tokens and milliseconds as labelled.
 
 Settings live in `~/.pi/agent/proper-compact.json` (or the corresponding
 `PI_CODING_AGENT_DIR` location). No reload is needed; active summary requests
@@ -153,21 +160,16 @@ and an update hint to stderr. JSON updates remain available for automation:
 | `enabled` | `true` | Use custom summaries; false delegates to Pi. |
 | `model` | `null` | Current model, or an exact authenticated `provider/model` within session model scope. Naming the current model keeps its session limits, such as a `/tokens` window. |
 | `thinking` | `"low"` | Independent effort; null inherits the session; off disables explicit reasoning. |
-| `maxInputTokens` | `null` | Automatic request budget; explicit values further restrict it. |
-| `maxOutputTokens` | `null` | Requested generation ceiling, including reasoning, independent of Pi's trigger reserve. Automatic uses the model's output limit, capped at half its context window. Retained checkpoint text has a separate byte limit. |
-| `maxCalls` | `4` | Maximum sequential summary requests per operation, no internal retries. |
-| `timeoutMs` | `300000` | Deadline for the complete summarization operation. |
+| `maxInputTokens` | `null` | Transcript budget. Automatic uses the window minus output room. |
+| `maxOutputTokens` | `null` | Output ceiling, including reasoning. Automatic allows up to 64,000 tokens for a transcript, or a quarter of the window, and sets nothing on a cached request. |
+| `timeoutMs` | `300000` | Deadline for the whole operation. A cached request may use half of it. |
 | `onError` | `"stock"` | Warn and use stock Pi, or cancel and retain original context. |
 
-Automatic input budgeting reserves output room, 4,096 tokens, and 10% additional
-headroom. UTF-8 bytes divided by three estimate input size; this is not an exact
-provider tokenizer. Retained checkpoint text is limited to 32 KiB of JSON-encoded
-UTF-8, reduced to half the estimated input byte budget or four bytes per allowed
-output token when either is smaller. Reasoning does not count toward that text
-limit. Each request states the limit, and later chunks reserve it separately
-from generation room. Oversized checkpoints fail rather than being truncated.
-Choose a larger-context summarizer, increase an explicit input budget/call
-ceiling, or reduce the output budget when preflight cannot fit.
+`maxCalls` was retired in 0.5.0 and is ignored in saved settings.
+
+Input size is estimated from UTF-8 bytes, at two per token for Claude and three
+for other models. It is not an exact tokenizer. The model's text may use at most
+32 KiB.
 
 ### Budget and provider limits
 
@@ -175,17 +177,16 @@ Requests go through Pi's authenticated `modelRegistry.streamSimple`, preserving
 request-time credentials, endpoint overrides, headers, environment, and provider
 selection. The extension never handles API keys or implements HTTP transports.
 
-The model descriptor's output ceiling is constrained for summary calls so
+The model descriptor's output ceiling is constrained for transcript calls so
 Anthropic/Bedrock's additive thinking allowance cannot exceed it. Pi 0.87.1's
 Codex-style transport may omit the wire output cap. Accordingly,
-`maxOutputTokens` is **not a guaranteed spending limit** on every backend.
-Accepted checkpoint text has an additional JSON-encoded byte bound of four
-times that setting. The deadline bounds local waiting, including a provider
-that ignores cancellation, but cannot guarantee cancellation of remote billing.
+`maxOutputTokens` is **not a guaranteed spending limit** on every backend. The
+deadline bounds local waiting, including a provider that ignores cancellation,
+but cannot guarantee cancellation of remote billing.
 
-Each request has a fresh routing session ID and requests no cache retention.
-Backend caching policy can differ. No cost or quality superiority is claimed
-without a fixed-model task-level comparison.
+A cached request reuses the session's routing ID and its parameters. Transcript
+requests use a fresh ID and ask for no cache retention. Cache rules belong to
+the provider and can change.
 
 ### Failure and accounting
 
@@ -195,9 +196,10 @@ that degradation is unacceptable. User cancellation or session shutdown never
 starts stock fallback. Unexpected programming/I/O errors are surfaced through
 Pi's extension runner, whose own fallback policy remains authoritative.
 
-Returned response usage is summed across chunks and passed to Pi for successful
+Returned response usage is summed across requests and passed to Pi for successful
 checkpoint accounting. Hidden `proper-compact:attempt` entries record generated,
-failed, or cancelled attempts without transcript content or credentials.
+failed, or cancelled attempts, with the reason for each failed request,
+including the start of the provider's error text.
 `generated` means returned by this hook, not necessarily committed: another
 extension can override it. Failed-attempt usage is retained in those entries.
 On Pi 1.8.0 or newer, the usage of a failed or cancelled attempt is also added
@@ -219,21 +221,62 @@ npm run test:coverage
 ```
 
 Tests use Pi 1.12.0 compaction/persistence and registry routing with mocked model
-responses. They cover trailing/interior failures, chunk coverage, repeated
-compaction, continuation prompts, thinking exclusion, context-edit provenance,
-plain-text refusals, invalid output, cancellation,
-raw branch-summary/recall semantics, branch-scoped recall, skill recovery,
-and bundled-module loading. No credentials or live provider calls are required.
+responses. They cover request reuse and every reason to skip it, fallback order,
+checkpoint layout, repeated compaction, clipping, context-edit provenance,
+invalid output, cancellation, branch summaries, recall, skill recovery, and
+bundled-module loading. No credentials or live provider calls are required.
 
 From the repository root, both pre-commit gates include this package. Release
 configuration uses `proper-compact-v*` tags and npm trusted publishing.
 
+## Evaluation
+
+Real compactions from the maintainer's own Pi sessions were replayed through
+stock Pi 1.12.0, proper-compact 0.4.7, and this version. For each one, a model
+with the full history wrote ten questions that the session's actual next steps
+depended on. Another model answered them from the checkpoint alone, and a third
+graded the answers without knowing which version wrote the checkpoint.
+
+| Summarizer, session size | Stock Pi | 0.4.7 | Transcript | Cached |
+| --- | --- | --- | --- | --- |
+| GPT-6.1 Terra, 184K to 272K tokens (14) | 62% | 61% | 89% | **91%** |
+| Claude Haiku 5.5, same sessions (13) | 53% | 41% (8) | 61% | **77%** |
+| Claude Haiku 5.5, 616K to 985K tokens (6) | 29% | 23% (3) | 31% | **58%** |
+| Claude Sonnet 5.6, 230K to 260K tokens (5) | 67% | 70% | 72% | 74% |
+
+| Cost per compaction | Stock Pi | 0.4.7 | Transcript | Cached |
+| --- | --- | --- | --- | --- |
+| GPT-6.1 Terra | $0.09 | $0.22 | $0.16 | **$0.03** |
+| Claude Haiku 5.5 | $0.08 | $0.17 | $0.13 | **$0.04** |
+| Claude Haiku 5.5, large sessions | $0.22 | $0.41 | $0.26 | **$0.12** |
+| Claude Sonnet 5.6 | $0.31 | $0.78 | $0.53 | **$0.08** |
+
+Case counts are in parentheses. They are lower for 0.4.7 where its checkpoints
+were rejected. The first three gains of the cached request over stock Pi have
+95% bootstrap intervals above zero; the Sonnet one does not. Costs are list
+prices, with no cache discount for requests that start fresh.
+
+In a second test, a Pi agent read ten files through several compactions, the
+files were deleted, and it then had to write twelve values from them. With
+GPT-6.1 Terra (5 runs) stock Pi recovered 22%, and 0.4.7 and this version 100%.
+With Claude Haiku 5.5 (10 runs) stock Pi recovered 5%, 0.4.7 81%, and this
+version 78%. Haiku stopped reading early in two of ten runs with either version
+of this package, and never with stock Pi.
+
+Limits: one person's sessions, one run per case, model-written questions and
+grades, and caches warmed just before each replay. The large-session and Sonnet
+rows were measured shortly before the final fixes. None of this measures whether
+long tasks end better.
+
 ## Design evidence
 
-- [Pi compaction](https://github.com/earendil-works/pi/blob/v1.2.0/packages/coding-agent/docs/compaction.md): native lifecycle and structured checkpoints. Tested against released 1.2.0, not unreleased main.
-- [Pi split-turn prompt fix](https://github.com/earendil-works/pi/pull/9908): continuation wording and conversation/instruction separation address reported Fable 5.1 refusals. Our offline tests check the prompt contract, not live-model refusal rates.
-- [Factory compression evaluation](https://factory.com/news/evaluating-compression): motivation for structured task state and artifact tracking; vendor-reported, not an independent ranking.
-- [The Complexity Trap](https://arxiv.org/abs/2508.21433): compare complete task cost, not context reduction alone.
-- [Addressable Recall Compaction](https://arxiv.org/abs/2607.25066): mechanical recoverability and successful agent recall are distinct. This package reuses Pi's existing session history, not the paper's external storage system.
+- [Prompt caching in Claude Code](https://claude.com/blog/lessons-from-building-claude-code-prompt-caching-is-everything): compaction as the same request plus one message.
+- [Compaction Laundering](https://arxiv.org/abs/2610.29869): flattened transcripts let tool output pose as the user. Pi is one of the tested harnesses. Replays keep roles; transcripts escape them.
+- [Governance Decay](https://arxiv.org/abs/2606.22528): constraints lost in a summary were later violated, and pinning them verbatim prevented it.
+- [CompactionBench](https://www.microsoft.com/en-us/research/wp-content/uploads/2026/10/CompactionBench_preprint.pdf): appending summaries beat rewriting them, in one small benchmark without confidence intervals.
+- [Compact-Bench](https://arxiv.org/abs/2610.31710): repairs failed when a summary kept file names but lost the progress and reasons tied to them.
+- [The Complexity Trap](https://arxiv.org/abs/2508.21433): dropping old tool output matched model summaries at half the cost of keeping everything.
+- [Addressable Recall Compaction](https://arxiv.org/abs/2607.25066): retrieval by ID. This package reuses Pi's session history, not the paper's storage system.
 
-Defaults are starting points, not empirically established optima for every model.
+Most of these are recent preprints. Defaults are starting points, not optima for
+every model.

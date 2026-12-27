@@ -25,7 +25,9 @@
   "type": "module",
   "files": [
     "compact.ts",
+    "checkpoint.ts",
     "context.ts",
+    "live.ts",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"

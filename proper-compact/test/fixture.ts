@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import {
 	AgentSession,
+	convertToLlm,
 	ExtensionRunner,
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
@@ -78,6 +79,41 @@ export function addTool(
 		timestamp: 2,
 	});
 }
+export const noUsage = (): any => ({
+	input: 0,
+	output: 0,
+	cacheRead: 0,
+	cacheWrite: 0,
+	totalTokens: 0,
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+});
+// Shaped like Anthropic's: the cache marker sits on the newest message only.
+const payloadOf = (messages: any[]) => ({
+	system: messages.filter(({ role }) => role === "system"),
+	messages: messages
+		.filter(({ role }) => role !== "system")
+		.map(({ role, content }, index, all) => {
+			const blocks =
+				typeof content === "string"
+					? [{ type: "text", text: content }]
+					: content;
+			return index < all.length - 1
+				? { role, content }
+				: {
+						role,
+						content: blocks.map((block: any, i: number) =>
+							i === blocks.length - 1
+								? { ...block, cache_control: { type: "ephemeral" } }
+								: block,
+						),
+					};
+		}),
+});
+/** The transcript part of a fallback request. */
+export const transcriptOf = (call: any[]): string =>
+	call[1].messages[1].content
+		.split("# Conversation\n")[1]
+		.split("\n\n# Instructions\n")[0];
 export async function fixture(t: TestContext) {
 	const directory = await mkdtemp(join(tmpdir(), "proper-compact-"));
 	t.after(() => rm(directory, { recursive: true, force: true }));
@@ -87,13 +123,30 @@ export async function fixture(t: TestContext) {
 	const commands = new Map<string, any>();
 	const tools = new Map<string, any>();
 	const calls: any[] = [];
+	const refused: string[] = [];
 	const notices: string[] = [];
 	const errors: any[] = [];
 	const events: any[] = [];
 	let complete: (...args: any[]) => any = () => response();
+	let blockImages = () => false;
 	const registry: any = {
 		getAvailable: () => [model],
+		find: (provider: string, id: string) =>
+			provider === model.provider && id === model.id ? model : undefined,
 		streamSimple(...args: any[]) {
+			// Providers report a rejected payload as an error reply, unsent.
+			try {
+				args[2].onPayload?.(payloadOf(args[1].messages), args[0]);
+			} catch (error: any) {
+				refused.push(error.message);
+				return {
+					result: async () => ({
+						...response("", "error"),
+						errorMessage: error.message,
+						usage: noUsage(),
+					}),
+				};
+			}
 			calls.push(args);
 			return { result: () => Promise.resolve(complete(...args)) };
 		},
@@ -112,6 +165,7 @@ export async function fixture(t: TestContext) {
 			appendEntry(type: string, data: unknown) {
 				manager.appendCustomEntry(type, data);
 			},
+			getSettings: () => ({ images: { blockImages: blockImages() } }),
 			appendUsage(record: any) {
 				manager.appendUsage(
 					record.kind,
@@ -133,6 +187,7 @@ export async function fixture(t: TestContext) {
 		registry,
 	);
 	runner.getModel = () => model;
+	runner.getSystemPromptFn = () => "SYSTEM_PROMPT";
 	runner.setUIContext(
 		{ notify: (message: string) => notices.push(message) } as any,
 		"tui",
@@ -183,11 +238,29 @@ export async function fixture(t: TestContext) {
 		);
 		return resultId;
 	}
+	// What Pi does around each provider request: hooks see the transcript, Pi
+	// may still change it, the payload is built and sent, the reply is stored.
+	async function sendRequest(
+		reply: any,
+		afterHooks = (messages: any[]) => messages,
+	) {
+		const { messages } = manager.buildSessionProjection();
+		const transcript = afterHooks(
+			await runner.emitContext([
+				{ role: "system", content: "SYSTEM_PROMPT", timestamp: 0 },
+				...messages,
+			]),
+		);
+		await runner.emitBeforeProviderRequest(payloadOf(convertToLlm(transcript)));
+		return manager.appendMessage(reply);
+	}
 	return {
+		sendRequest,
 		directory,
 		configPath,
 		manager,
 		calls,
+		refused,
 		notices,
 		errors,
 		events,
@@ -201,6 +274,9 @@ export async function fixture(t: TestContext) {
 		fallbacks: () => fallbacks,
 		complete(fn: (...args: any[]) => any) {
 			complete = fn;
+		},
+		blockImages() {
+			blockImages = () => true;
 		},
 	};
 }

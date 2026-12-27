@@ -6,7 +6,7 @@ import {
 	collectEntriesForBranchSummary,
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
-import { recall, serializeEntry } from "../context.ts";
+import { entryText, recall } from "../context.ts";
 import {
 	addTool,
 	checkpoint,
@@ -16,6 +16,13 @@ import {
 	user,
 } from "./fixture.ts";
 import { moduleLoader } from "./module-loader.ts";
+
+/** A recalled page: one JSON line of offsets, then the text as it was. */
+function page(...args: Parameters<typeof recall>) {
+	const result = recall(...args);
+	const end = result.indexOf("\n");
+	return { ...JSON.parse(result.slice(0, end)), text: result.slice(end + 1) };
+}
 
 // @lat: [[proper-compact/tests#Branch summaries and recall]]
 test("branch summaries honor opt-in and focus, while custom-format requests delegate", async (t) => {
@@ -62,7 +69,7 @@ test("branch summaries honor opt-in and focus, while custom-format requests dele
 	assert.deepEqual(f.errors, []);
 });
 
-test("branch summaries and recall retain raw history after context edits", async (t) => {
+test("branch summaries honor context edits while recall keeps the originals", async (t) => {
 	const f = await fixture(t);
 	const root = f.manager.appendMessage(user("Common ancestor"));
 	const replaced = f.manager.appendMessage(
@@ -95,9 +102,11 @@ test("branch summaries and recall retain raw history after context edits", async
 		signal: new AbortController().signal,
 	});
 	const input = JSON.stringify(f.calls[0][1]);
-	assert.match(input, /ORIGINAL_BRANCH_EVIDENCE/);
-	assert.match(input, /OMITTED_BRANCH_EVIDENCE/);
-	assert.doesNotMatch(input, /REPLACEMENT_BRANCH_TEXT/);
+	assert.match(input, /REPLACEMENT_BRANCH_TEXT/);
+	assert.doesNotMatch(
+		input,
+		/ORIGINAL_BRANCH_EVIDENCE|OMITTED_BRANCH_EVIDENCE/,
+	);
 	assert.match(
 		recall(f.manager, { entryId: replaced }),
 		/ORIGINAL_BRANCH_EVIDENCE/,
@@ -122,19 +131,18 @@ test("recall pages original text after compaction and literal search finds inter
 	let actual = "";
 	let offset: number | null = 0;
 	while (offset !== null) {
-		const page = JSON.parse(
-			recall(f.manager, { entryId: id, offset, limit: 173 }),
-		);
-		actual += page.text;
-		offset = page.nextOffset;
+		const part = page(f.manager, { entryId: id, offset, limit: 173 });
+		actual += part.text;
+		offset = part.nextOffset;
 	}
 	const original = f.manager.getEntry(id);
 	assert.ok(original);
-	assert.equal(actual, serializeEntry(original));
+	assert.equal(actual, entryText(original));
 	assert.ok(actual.includes("HIDDEN_MIDDLE_FAILURE"));
 	for (const request of [
 		{},
 		{ query: "x", entryId: id },
+		{ role: "user" as const, entryId: id },
 		{ entryId: id, limit: 16001 },
 		{ entryId: id, offset: -1 },
 	])
@@ -246,7 +254,7 @@ test("hidden state, thinking, and image bytes are excluded from summaries and re
 		recall(f.manager, { entryId: image }),
 		/SECRET_IMAGE_BYTES/,
 	);
-	assert.ok(recall(f.manager, { entryId: image }).includes("Image not sent"));
+	assert.match(recall(f.manager, { entryId: image }), /image\/png omitted/);
 });
 
 test("recall search pagination is bounded and resumes without repeating matches", async (t) => {
@@ -264,6 +272,84 @@ test("recall search pagination is bounded and resumes without repeating matches"
 			.size,
 		12,
 	);
+});
+
+test("recall finds quoted text, lists user messages, and skips its own output", async (t) => {
+	const f = await fixture(t);
+	const first = f.manager.appendMessage(user('Set "mode" to strict.'));
+	const source = addTool(f.manager, "source", 'status: "ready"\nowner=42');
+	const second = f.manager.appendMessage(user("Now deploy it."));
+	addTool(f.manager, "earlier", "owner=42 owner=42", false, "compact_recall", {
+		query: "owner=42",
+	});
+	const search = (request: Parameters<typeof recall>[1]) =>
+		JSON.parse(recall(f.manager, request));
+	const ids = (request: Parameters<typeof recall>[1]) =>
+		search(request).matches.map((match: any) => match.entryId);
+	assert.deepEqual(ids({ query: 'status: "ready"\nowner' }), [source]);
+	assert.deepEqual(ids({ query: "owner=42" }), [source]);
+	assert.deepEqual(ids({ role: "user" }), [second, first]);
+	assert.deepEqual(ids({ role: "user", query: "STRICT" }), [first]);
+	assert.deepEqual(ids({ role: "assistant", query: "strict" }), []);
+	const loose = search({ query: "ready owner=42 status:" });
+	assert.equal(loose.matching, "words");
+	assert.deepEqual(
+		loose.matches.map((match: any) => match.entryId),
+		[source],
+	);
+});
+
+test("recall ranks passages by matching words and skips messages still in context", async (t) => {
+	const f = await fixture(t);
+	const filler = "Unrelated release note about sessions.\n\n".repeat(200);
+	f.manager.appendMessage(user("Read the specs."));
+	const older = addTool(
+		f.manager,
+		"older",
+		`${filler}For the replica service, the shard count is 38.\n\n${filler}The replica count is unknown.`,
+	);
+	const newer = addTool(
+		f.manager,
+		"newer",
+		`${filler}Override: the shard count of the replica service is now 40.`,
+	);
+	f.manager.appendMessage(user("Retained request. ".repeat(40)));
+	await f.session.compact();
+	f.manager.appendMessage(user("Settings: replica shard count, quota size"));
+	const result = JSON.parse(
+		recall(f.manager, { query: "replica shard count" }),
+	);
+	assert.equal(result.matching, "words");
+	assert.deepEqual(
+		result.matches.map((match: any) => match.entryId).slice(0, 3),
+		[newer, older, older],
+	);
+	assert.match(result.matches[0].excerpt, /is now 40/);
+	assert.match(result.matches[1].excerpt, /shard count is 38/);
+	// Every occurrence of a phrase counts, not only the first in an entry.
+	f.manager.appendMessage({
+		...response("FINDING_BESIDE_RECALL"),
+		content: [
+			{ type: "text", text: "FINDING_BESIDE_RECALL" },
+			{
+				type: "toolCall",
+				id: "c",
+				name: "compact_recall",
+				arguments: { query: "HIT" },
+			},
+		],
+	});
+	const repeated = addTool(f.manager, "r", `HIT ${filler}HIT ${filler}HIT`);
+	assert.ok(repeated);
+	f.manager.appendMessage(user("Next retained request. ".repeat(40)));
+	await f.session.compact();
+	assert.equal(JSON.parse(recall(f.manager, { query: "HIT" })).total, 3);
+	assert.equal(
+		JSON.parse(recall(f.manager, { query: "FINDING_BESIDE_RECALL" })).total,
+		1,
+	);
+	const current = JSON.parse(recall(f.manager, { query: "Next" }));
+	assert.match(current.note, /still in your context/);
 });
 
 // @lat: [[proper-compact/tests#Skill interoperability]]
@@ -304,22 +390,20 @@ test("recall pages and excerpts never split a surrogate pair", async (t) => {
 		let actual = "";
 		let offset: number | null = 0;
 		while (offset !== null) {
-			const page = JSON.parse(
-				recall(f.manager, { entryId: id, offset, limit }),
-			);
-			assert.doesNotMatch(page.text, lone);
-			assert.ok(page.nextOffset === null || page.nextOffset > offset);
-			actual += page.text;
-			offset = page.nextOffset;
+			const part = page(f.manager, { entryId: id, offset, limit });
+			assert.doesNotMatch(part.text, lone);
+			assert.ok(part.nextOffset === null || part.nextOffset > offset);
+			actual += part.text;
+			offset = part.nextOffset;
 		}
-		assert.equal(actual, serializeEntry(original));
+		assert.equal(actual, entryText(original));
 	}
 	// A caller-supplied offset inside a pair starts at that character.
-	const text = serializeEntry(original);
+	const text = entryText(original);
 	const inside = text.indexOf("😀") + 1;
-	const page = JSON.parse(recall(f.manager, { entryId: id, offset: inside }));
-	assert.equal(page.offset, inside - 1);
-	assert.doesNotMatch(page.text, lone);
+	const part = page(f.manager, { entryId: id, offset: inside });
+	assert.equal(part.offset, inside - 1);
+	assert.doesNotMatch(part.text, lone);
 	// The excerpt window opens 80 units before the match, inside a pair for
 	// one of two adjacent alignments.
 	for (const pad of ["", "x"]) {

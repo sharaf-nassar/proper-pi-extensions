@@ -1,21 +1,38 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkpoint, fixture, model, response, usage } from "./fixture.ts";
+import { DEFAULTS, saveConfig } from "../compact.ts";
+import {
+	addTool,
+	checkpoint,
+	fixture,
+	model,
+	response,
+	transcriptOf,
+	user,
+} from "./fixture.ts";
 
-for (const [contextWindow, sourceLength] of [
-	[272000, 800000],
-	[32768, 40000],
+// @lat: [[proper-compact/tests#Automatic budgets]]
+for (const [contextWindow, results] of [
+	[1_000_000, 300],
+	[272_000, 200],
+	[32_768, 60],
 ] as const) {
 	for (const mode of ["compaction", "branch"] as const) {
-		test(`automatic budgets cover ${mode} source in a ${contextWindow}-token session window`, async (t) => {
+		test(`one bounded request holds a full ${contextWindow}-token session (${mode})`, async (t) => {
 			const f = await fixture(t);
-			const selected = { ...model, contextWindow };
+			const selected = { ...model, id: "claude-fixture", contextWindow };
 			f.runner.getModel = () => selected;
 			f.session.agent.state.model = selected;
-			const source = `${"x".repeat(sourceLength)}TRAILING_EVIDENCE`;
-			f.populate(source);
-			const evidence = "y".repeat(contextWindow === 272000 ? 4500 : 2000);
-			f.complete(() => response(checkpoint(evidence)));
+			f.manager.appendMessage(user("Fix it."));
+			for (let i = 0; i < results; i++)
+				addTool(
+					f.manager,
+					`${i}`,
+					`${"log line\n".repeat(1500)}FAILURE_${i}_`,
+					true,
+				);
+			if (mode === "compaction")
+				f.manager.appendMessage(user("Retained request. ".repeat(40)));
 			const summary =
 				mode === "compaction"
 					? await f.session.compact("KEEP_FOCUS")
@@ -34,21 +51,17 @@ for (const [contextWindow, sourceLength] of [
 							})
 						)?.summary;
 			assert.match(summary?.summary ?? "", /## Goal/);
-			assert.ok(f.calls.length > 1 && f.calls.length <= 4);
-			const chunks = f.calls.map(([, request, options]) => {
-				const prompt = request.messages[1].content;
-				assert.match(prompt, /KEEP_FOCUS/);
-				assert.ok(options.maxTokens > 8192);
-				return prompt
-					.split("# Conversation\n")[1]
-					.split("\n\n# Instructions\n")[0];
-			});
-			assert.ok(chunks.join("").includes(source));
-			assert.ok(f.calls[1][1].messages[1].content.includes(evidence));
-			assert.equal(
-				summary.usage.totalTokens,
-				usage.totalTokens * f.calls.length,
+			assert.equal(f.calls.length, 1);
+			const [, request, options] = f.calls[0];
+			const prompt = request.messages[1].content;
+			assert.match(prompt, /KEEP_FOCUS/);
+			// Two bytes per token is the densest measured Claude transcript.
+			assert.ok(
+				Buffer.byteLength(prompt) / 2 + options.maxTokens < contextWindow,
 			);
+			const transcript = transcriptOf(f.calls[0]);
+			assert.ok(transcript.includes(`FAILURE_${results - 1}_`));
+			if (contextWindow > 32_768) assert.ok(transcript.includes("FAILURE_0_"));
 			assert.equal(f.fallbacks(), 0);
 			assert.deepEqual(f.errors, []);
 			assert.equal(selected.maxTokens, model.maxTokens);
@@ -56,18 +69,20 @@ for (const [contextWindow, sourceLength] of [
 	}
 }
 
-test("automatic output allowance does not enlarge the retained checkpoint limit", async (t) => {
+test("explicit limits override the automatic ones", async (t) => {
 	const f = await fixture(t);
-	f.populate();
-	f.complete(() => response(checkpoint("x".repeat(5000))));
-	const result = await f.session.compact();
-	assert.equal(result.summary, "STOCK FALLBACK");
-	assert.equal(f.fallbacks(), 1);
-	assert.ok(f.notices.some((notice) => notice.includes("over budget")));
-	assert.equal(f.calls[0][2].maxTokens, model.maxTokens);
+	await saveConfig(f.configPath, {
+		...DEFAULTS,
+		maxInputTokens: 6000,
+		maxOutputTokens: 2048,
+	});
+	f.populate("x".repeat(100_000));
+	await f.session.compact();
+	assert.equal(f.calls[0][2].maxTokens, 2048);
+	assert.ok(f.calls[0][1].messages[1].content.length < 18_000);
 });
 
-test("reasoning output does not consume the retained checkpoint byte allowance", async (t) => {
+test("reasoning output does not count against the checkpoint size limit", async (t) => {
 	const f = await fixture(t);
 	f.populate();
 	f.complete(() => {
@@ -81,6 +96,8 @@ test("reasoning output does not consume the retained checkpoint byte allowance",
 	const result = await f.session.compact();
 	assert.match(result.summary, /## Goal/);
 	assert.doesNotMatch(result.summary, /PRIVATE_REASONING/);
-	assert.equal(f.fallbacks(), 0);
-	assert.equal(f.calls[0][2].maxTokens, model.maxTokens);
+	f.populate();
+	f.complete(() => response(checkpoint("x".repeat(5000))));
+	assert.equal((await f.session.compact()).summary, "STOCK FALLBACK");
+	assert.ok(f.notices.some((notice) => notice.includes("over budget")));
 });

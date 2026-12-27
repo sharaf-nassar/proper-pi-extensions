@@ -2,8 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sessionEntryToContextMessages } from "@earendil-works/pi-coding-agent";
 import { DEFAULTS, loadConfig, resolveModel, saveConfig } from "../compact.ts";
-import { serializeEntry, serializeMessages } from "../context.ts";
-import { addTool, fixture, model, response, usage, user } from "./fixture.ts";
+import { serializeMessages } from "../context.ts";
+import {
+	addTool,
+	fixture,
+	model,
+	response,
+	transcriptOf,
+	usage,
+	user,
+} from "./fixture.ts";
 
 // @lat: [[proper-compact/tests#Failure and cancellation]]
 test("a delivered response is accounted before a queued cancellation", async (t) => {
@@ -60,7 +68,6 @@ test("repeated session_start invalidates the previous generation without shutdow
 	assert.deepEqual(f.errors, []);
 });
 
-// @lat: [[proper-compact/tests#Evidence and chunking]]
 test("native custom, branch, and compaction projections retain source IDs", async (t) => {
 	const f = await fixture(t);
 	f.populate();
@@ -76,21 +83,14 @@ test("native custom, branch, and compaction projections retain source IDs", asyn
 	const projection = f.manager.buildSessionProjection();
 	const serialized = serializeMessages(projection.messages, entries, "history");
 	assert.deepEqual(
-		serialized.split("\n").map((line) => JSON.parse(line).entryId),
+		serialized.map((line) => JSON.parse(line).entryId),
 		projection.entries
 			.filter(({ messages }) =>
 				messages.some((message) => message.role !== "system"),
 			)
 			.map(({ sourceEntry }) => sourceEntry.id),
 	);
-	for (const { sourceEntry, messages } of projection.entries) {
-		if (messages.length)
-			assert.equal(
-				JSON.parse(serializeEntry(sourceEntry)).entryId,
-				sourceEntry.id,
-			);
-	}
-	assert.doesNotMatch(serialized, /PRIVATE_METADATA/);
+	assert.doesNotMatch(serialized.join("\n"), /PRIVATE_METADATA/);
 });
 
 test("native compaction preserves replacement provenance and omits edited-out messages", async (t) => {
@@ -115,9 +115,7 @@ test("native compaction preserves replacement provenance and omits edited-out me
 	f.manager.appendContextEdit(omitted, null);
 	f.manager.appendMessage(user("Retained request. ".repeat(40)));
 	await f.session.compact();
-	const transcript = f.calls[0][1].messages[1].content
-		.split("# Conversation\n")[1]
-		.split("\n\n# Instructions\n")[0];
+	const transcript = transcriptOf(f.calls[0]);
 	assert.doesNotMatch(
 		transcript,
 		/OLD_|SUPERSEDED_REPLACEMENT|OMITTED_ATTEMPT/,
@@ -148,8 +146,8 @@ test("indistinguishable projections expose candidate IDs rather than inventing p
 	assert.ok(first);
 	const second = { ...first, id: "another-source", parentId: first.id };
 	const messages = sessionEntryToContextMessages(second);
-	const record = JSON.parse(
-		serializeMessages(messages, [first, second], "history"),
+	const [record] = serializeMessages(messages, [first, second], "history").map(
+		(line) => JSON.parse(line),
 	);
 	assert.equal(record.entryId, undefined);
 	assert.deepEqual(record.entryIds, [first.id, second.id]);
@@ -209,11 +207,11 @@ test("configuration command validates updates and model selection respects scope
 	const f = await fixture(t);
 	const ctx = f.runner.createContext();
 	const command = f.commands.get("compact-config");
-	await command.handler('{"thinking":null,"maxCalls":2}', ctx);
-	assert.equal((await loadConfig(f.configPath)).maxCalls, 2);
+	await command.handler('{"thinking":null,"timeoutMs":2000}', ctx);
+	assert.equal((await loadConfig(f.configPath)).timeoutMs, 2000);
 	for (const patch of ["[]", "{broken", '{"unknown":true}'])
 		await command.handler(patch, ctx);
-	assert.equal((await loadConfig(f.configPath)).maxCalls, 2);
+	assert.equal((await loadConfig(f.configPath)).timeoutMs, 2000);
 	assert.equal(resolveModel(ctx, `${model.provider}/${model.id}`).id, model.id);
 	const widened = { ...model, contextWindow: model.contextWindow * 4 };
 	assert.equal(

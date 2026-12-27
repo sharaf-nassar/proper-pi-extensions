@@ -19,8 +19,13 @@ npm run test:coverage
 - Pi owns thresholds, retention boundaries, session files, and navigation.
   Return hook results; never write replacement checkpoints directly.
 - Do not prune or deduplicate ordinary outbound context.
-- Summarize all serialized public text within the bounded call plan. Do not
-  silently replace full observations with head/tail previews.
+- The live request must repeat the session's last request exactly. Adding or
+  changing any parameter can cost a full-price resend; check cached tokens with
+  a real tool-using session, since short probes have hidden misses.
+- Copy what can be copied: user messages, file lists, and tool calls come from
+  session entries, never from the model. Do not rewrite earlier checkpoints
+  below the size limit.
+- Clip only the transcript fallback, at both ends, with a visible marker.
 - Use authenticated registry routing, never raw provider clients or keys.
 - Accept only complete, bounded, structured text. Preserve usage across calls.
 - Explicit cancellation never falls through to another model request.

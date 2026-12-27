@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.5.0]
+
+Compaction now asks the session model to write the checkpoint from the conversation it already has, billed at the cached rate, instead of paying to send it all again. Your own messages are kept word for word.
+
+### Highlights
+
+- **Summaries from the cached conversation** - When the prompt cache is warm, the summary request repeats the session's last request and adds one instruction. The model sees every message unclipped and in its original role.
+- **Your messages are never summarized** - Each checkpoint quotes them from the session, so constraints survive any number of compactions.
+- **File lists and recent tool calls** - Checkpoints list files changed and read, and the latest tool calls with IDs that reopen their output.
+- **Earlier checkpoints stay as written** - New checkpoints are added after the old ones. They are merged only once they grow large.
+
+### Improvements
+
+- **Better recall search** - `compact_recall` ranks passages by matching words when the exact phrase is absent, can list messages by `role`, returns readable text instead of escaped JSON, and no longer returns its own earlier calls or your latest request.
+- **One request for any session size** - Without a warm cache, long tool output keeps its beginning and end, clipped just enough to fit. Sequential summary calls are gone.
+- **Fewer rejected checkpoints** - Renamed or reordered minor sections are accepted. A malformed cached reply is requested once more.
+- **Failure reasons are recorded** - Hidden attempt entries say why a request failed.
+
+### Fixes
+
+- **Overflow on large Claude sessions** - Input was underestimated by about a third, so summaries near a 1M window could be rejected.
+- **Timeouts on 272K windows** - Three sequential calls often ran out of time.
+- **Branch summaries honor context edits** - Text hidden or replaced in context stays out of `/tree` summaries, as in stock Pi since 1.5.0.
+
+### Upgrade Notes
+
+- `maxCalls` is retired and ignored in saved settings.
+- `maxInputTokens` now limits only the transcript sent when the cache is not used. If you lowered `maxInputTokens` or `maxOutputTokens` to work around the problems above, set both back to `null`.
+- On models that cannot change effort within a conversation, Claude included, summaries use the session's thinking level.
+
 ## [0.4.7]
 
 Tested compaction, branch summaries and recall with Pi 1.12.0. To keep summaries on one provider when switching models, choose an exact `provider/model-id` in `/compact-config`.
