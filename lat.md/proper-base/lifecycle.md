@@ -58,6 +58,26 @@ Thinking persistence distinguishes explicit calls from the calls nested inside m
 
 The adapter is disabled by `"stickyDefaults": false` in the agent directory's `proper-base.json`, the same file the session action rail's choice lives in; a missing or damaged config reads as enabled. Native Ctrl+S persistence remains Pi-owned when the adapter is disabled.
 
+## Live model scope
+
+A running session's scoped models stay equal to what a new session would resolve, so `/model`, Ctrl+P, and `ctx.scopedModels` follow the catalog as providers change.
+
+Pi resolves the scope once, in its startup factory, from `--models` or else `enabledModels`, and never again. A provider extension that re-registers its models, a login change, or a remote catalog refresh therefore leaves removed models in the `/model` scoped tab and in the scope extensions read, and never adds new matches. Re-registration also replaces a provider's model objects, so cycling would hand the session an entry with outdated metadata. Pi closed issues 9180, 12277, and 12893 and pull request 12278 about this as not planned, which is why the correction lives here.
+
+[[proper-base/src/model-scope.ts#followModelScope]] touches only the public surface of the live session that the `Sticky startup defaults` adapter captures: `scopedModels`, `setScopedModels()`, the runtime's `getAvailableSnapshot()`, and the settings manager's `getEnabledModels()`. A session missing any of it is left alone. Patterns are the `--models` values from Pi's exported `parseArgs`, and otherwise the setting, which is the precedence Pi's startup applies. Matching is Pi's exported `resolveModelScopeWithDiagnostics`, so globs, exact and fuzzy references, and thinking suffixes cannot drift from the host. That resolver calls only `getAvailable()` on the runtime it is given, which on the real runtime starts an availability refresh, so it receives a stub that returns the snapshot.
+
+`ModelRuntime` emits no change event, but it replaces its snapshot array on every catalog or availability change and never mutates one in place. A 250 ms unreferenced timer compares three identities: the snapshot array, the scope array, and the joined patterns. Nothing is resolved while all three are unchanged. `before_agent_start` awaits the same check ahead of [[lat.md/proper-base/lifecycle#Prompt history lifecycle#Proactive delegation]], whose prompt lists the scope. A resolution is applied even when a newer snapshot arrived while it was computed; the recorded snapshot is the one used, so the next check resolves again. A picker that is already open keeps the list it opened with.
+
+A scope installed here carries a `Symbol.for` marker on its array. Pi stores a new array whenever `/scoped-models` writes the session scope, so an unmarked scope may be the user's choice and is not overwritten while it differs from the patterns. It is followed again once it names the models the patterns resolve to, in order, which is the state that saving the choice produces. Because the marker lives on the array, following survives `/reload`, where it also applies an edited `enabledModels`.
+
+Pi's selector also writes the scope when its catalog refresh ends, edited or not. It stores the same models without their thinking levels, which is why that comparison ignores levels, and it stores an empty scope when the old one enabled every available model or none remained. An empty scope that replaces a followed one is therefore followed again when the patterns resolve to nothing or to every available model; where they select only part of the catalog, an empty scope is the user's request for all of it.
+
+An empty scope is otherwise never taken over. SDK hosts start sessions unscoped, as pi-subagents does for in-process children that load the same extensions, and those sessions must not gain the settings' scope. The cost is that a session whose patterns matched nothing at startup stays unscoped.
+
+A fresh session's scope has no marker yet and may already lag the catalog: a provider's background refresh can land between Pi resolving the scope and `session_start`. That scope, and only the array present at activation, is adopted when resolving the patterns over its own models reproduces it. A reload skips that lenient test, because there a mismatch may be a session-only choice. An SDK host passing a non-empty scope made only of models the patterns select is indistinguishable from that lag and is followed too.
+
+An empty resolution of a followed scope is installed as an empty scope, which Pi reads as unscoped, exactly as a new session would start, and the scope returns with the first matching model. A failure stops following for that session and is reported once through a notice, since a rejection inside the timer would be unhandled; a failure from a session that has since been replaced is dropped.
+
 ## Prompt sources
 
 History has one trusted source: the private recorder store for the current working directory.

@@ -16,6 +16,7 @@ import {
 	type ExtensionContext,
 	getAgentDir,
 	type MarkdownTransformer,
+	parseArgs,
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import { matchesKey } from "@earendil-works/pi-tui";
@@ -71,6 +72,7 @@ import {
 	type ImagePreviewController,
 	installImagePreview,
 } from "./src/image-preview.ts";
+import { followModelScope } from "./src/model-scope.ts";
 import { installOsc8LinkIds } from "./src/osc8-link-ids.ts";
 import { installOverlayScroll } from "./src/overlay-scroll.ts";
 import {
@@ -235,6 +237,7 @@ export default function (pi: ExtensionAPI) {
 	const skills = registerSkillContext(pi, getAgentDir(), (ctx) =>
 		stickyDefaults.session(ctx.sessionManager),
 	);
+	const modelScope = followModelScope(parseArgs(process.argv.slice(2)).models);
 
 	// @lat: [[lat.md/proper-base/lifecycle#Prompt history lifecycle#Fast tier scopes]]
 	const fastOverlay = new FastOverlay(getAgentDir());
@@ -604,10 +607,12 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	// @lat: [[lat.md/proper-base/lifecycle#Prompt history lifecycle#Proactive delegation]]
-	pi.on("before_agent_start", (event, ctx) => {
+	pi.on("before_agent_start", async (event, ctx) => {
 		if (!readProactiveDelegationEnabled(getAgentDir())) return;
 		const tools =
 			event.systemPromptOptions?.selectedTools ?? pi.getActiveTools?.() ?? [];
+		// The prompt names the scope, so apply any catalog change first.
+		await modelScope.sync();
 		applyProactiveDelegation(
 			event.systemPromptOptions,
 			// Older pi-subagents versions can start with only their loader active.
@@ -749,6 +754,7 @@ export default function (pi: ExtensionAPI) {
 		removeTokensGuard = undefined;
 		requestModels?.dispose();
 		requestModels = undefined;
+		modelScope.dispose();
 		stickyDefaults.restore();
 		removeKeybindings?.();
 		removeKeybindings = undefined;
@@ -792,8 +798,17 @@ export default function (pi: ExtensionAPI) {
 		skills.stop();
 	});
 
-	pi.on("session_start", async (_event, ctx) => {
+	pi.on("session_start", async (event, ctx) => {
 		stickyDefaults.activate(ctx.sessionManager);
+		modelScope.activate(
+			stickyDefaults.session(ctx.sessionManager),
+			event.reason !== "reload",
+			(error) =>
+				ctx.ui.notify(
+					`Model scope updates stopped: ${error instanceof Error ? error.message : String(error)}`,
+					"warning",
+				),
+		);
 		requestModels?.dispose();
 		requestModels = observeRequestModels(
 			stickyDefaults.session(ctx.sessionManager),

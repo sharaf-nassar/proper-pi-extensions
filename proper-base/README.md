@@ -33,6 +33,17 @@ proactive subagent delegation, and deferred automatic updates.
   `llm-router/auto` placeholder persists neither itself nor its forced `off`.
   Resuming a session does not redefine the model. Set `"stickyDefaults": false`
   in `~/.pi/agent/proper-base.json` to turn this off.
+- The scoped model list from `enabledModels` or `--models` stays current while
+  a session runs. When a provider's models change, for example after a login
+  is added or removed or after `/cliproxyapi-refresh`, removed models leave the
+  `/model` scoped tab, Ctrl+P cycling, and the list extensions read, and new
+  matches join them, within a quarter of a second. Pi otherwise fixes that
+  list at startup. `/reload` also applies an edited `enabledModels`. A scope
+  you change in `/scoped-models` is kept as you set it until the session ends
+  or you save it, and opening that selector without changing anything no
+  longer clears the scope or its thinking levels. A `/model` picker that is
+  already open keeps its list; reopen it to see the change. Sessions that
+  start without a scope, including subagent children, stay unscoped.
 - Prompt-template expansions remain model-facing, while the transcript shows
   the slash command you typed, such as `/implement-ready epic-1 4`.
 - `/resume` builds its session list from a raw byte scan of each session file

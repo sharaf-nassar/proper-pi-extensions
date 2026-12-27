@@ -32,6 +32,14 @@ A Pi 1.12.0 host fixture creates a real `AgentSession`, `SettingsManager`, `Mode
 
 It proves an explicit thinking choice updates the live settings cache and the next model-switch resolver reads it; an automatic switch to a non-reasoning model clamps the session to `off` without redefining the global preference; an explicit `off` persists even when Pi emits no event; a per-model level remains model-local; and selecting `llm-router/auto` persists neither its model identity nor its forced `off`. It also exercises `session_start` activation and `session_shutdown` restoration. A focused config case proves `"stickyDefaults": false` remains independent of sibling proper-base choices.
 
+## Model scope fixture
+
+A Pi 1.12.0 host fixture follows a real `AgentSession` whose scope was resolved by Pi's own resolver, then changes the catalog by re-registering a provider on a real `ModelRuntime`.
+
+It proves a removed model leaves the scope and a new match joins it, as seen through `session.scopedModels`, an extension's `ctx.scopedModels`, and `cycleModel()`, and that re-registering the same models with new data replaces the stale entries. `--models` patterns win over `enabledModels`. A scope narrowed through `setScopedModels`, as `/scoped-models` does, survives catalog changes until the settings name the same models, after which it empties with the catalog and returns with it. A scope that lagged the catalog before activation is adopted for a fresh session and left alone on reload. A second follower, standing in for a reloaded extension, keeps following the marked scope and applies changed `enabledModels`.
+
+The two rewrites Pi's selector performs on open, the same models without thinking levels and an empty scope when everything is enabled, are followed again and restore the levels. A session started unscoped and a scope the user emptied while the patterns select part of the catalog both stay empty. Under mocked timers a change is applied only when the poll fires, and not after disposal. A session without the required surface is ignored, a throwing host reports once and writes nothing, and a failure arriving after its session was replaced leaves the new session followed. The runtime uses an isolated credential file, so the catalog is exactly the registered provider.
+
 ## History fixtures
 
 History tests cover timestamp ordering, newest-timestamp deduplication, stable ties, entry caps, repeated editor-factory unwrapping, and the recallable-submission rule.
