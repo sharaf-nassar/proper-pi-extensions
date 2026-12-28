@@ -20,6 +20,7 @@ const publicPackages = [
 	"proper-llm-router",
 	"proper-flow",
 	"proper-pacify",
+	"proper-video",
 ];
 
 test("complete Pi setup covers public packages and explicit exclusions", async () => {

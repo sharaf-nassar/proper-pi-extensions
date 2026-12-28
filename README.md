@@ -16,6 +16,7 @@ Ponytail, without copying local credentials or private integrations.
 | [proper-base](./proper-base/README.md) | Pi extension | Improves transcripts, session titles, `/clear`, prompt history and search, editor keys, autocomplete, fullscreen navigation, image handling, cancellation, and footer layout. |
 | [proper-llm-router](./proper-llm-router/README.md) | Pi extension | Routes each session's first task to one of eight model slots, then handles command pins, per-task overrides, quota swaps, fallbacks, and `ultra` thinking support. Requires Pi 1.1.0. |
 | [proper-pacify](./proper-pacify/README.md) | Pi extension | Adds `/pacify`, `/pacify-session`, and `/pacify-config` for tone-only prompt rewriting, automatic prompt interception, and before/after session entries. Requires Pi 0.99.0. |
+| [proper-video](./proper-video/README.md) | Pi extension | Adds `read_video`, guards `read` on video files, injects ephemeral inline video payloads for supported Gemini Interactions and CLIProxyAPI routes, and points Gemini served by pi-antigravity-bridge at the agent's own file tool. Requires Pi 1.9.0. |
 | [proper-compact](./proper-compact/README.md) | Pi extension | Compacts from the cached conversation, keeps user messages word for word, and adds branch-scoped transcript recall. Requires Pi 0.87.0. |
 | [proper-model-prompts](./proper-model-prompts/README.md) | Pi extension | Prepends or appends your own system prompt text for the models and run modes you choose, and ships built-in Claude and GPT prompts adapted from Anthropic's and OpenAI's prompting guides, in the main session and in pi-subagents children. Requires Pi 0.87.0. |
 | [proper-flow](./proper-flow/README.md) | Pi prompt package | Adds `/triage`, `/file`, `/spec`, `/refine`, and `/implement-ready` for filing, planning, refining, and implementing Beads work, and ships the `constitution` and `speckit` formulas plus the worktree, retry, integration, and audit rail behind them. |
@@ -35,6 +36,7 @@ Published packages:
 pi install npm:proper-base
 pi install npm:proper-llm-router
 pi install npm:proper-pacify
+pi install npm:proper-video
 pi install npm:proper-compact
 pi install npm:proper-model-prompts
 pi install npm:proper-flow
@@ -53,6 +55,7 @@ Local checkout:
 pi install ./proper-base
 pi install ./proper-llm-router
 pi install ./proper-pacify
+pi install ./proper-video
 pi install ./proper-compact
 pi install ./proper-model-prompts
 pi install ./proper-flow
@@ -63,7 +66,8 @@ notices trigger installation on the next supported launch. Disable them with
 **Automatic updates** in `/settings`. No separate updater package is needed.
 
 Install order does not matter for `proper-pacify`; it pacifies prompts above
-Pi's extension handler chain.
+Pi's extension handler chain. When using both `proper-video` and
+`proper-compact`, install `proper-video` before `proper-compact`.
 
 Pi supplies the extensions' core peer packages. proper-base also depends on
 `sharp` for image previews; its local checkout needs `npm install`. For the
@@ -92,7 +96,7 @@ npm trusted publishing, then creates a GitHub Release from the tag annotation.
 A brand-new package needs one maintainer-authenticated initial publish before
 npm allows trusted-publisher configuration; later versions use only this flow.
 
-All six packages use the same trusted publisher:
+All seven packages use the same trusted publisher:
 
 - GitHub repository: `sharaf-nassar/proper-pi-extensions`
 - Workflow: `publish-npm.yml`
@@ -102,7 +106,7 @@ All six packages use the same trusted publisher:
 Keep the GitHub `npm-release` environment free of required reviewers and wait
 timers so releases stay automatic. Restrict its deployment policies to
 `proper-base-v*`, `proper-compact-v*`, `proper-llm-router-v*`,
-`proper-model-prompts-v*`, `proper-pacify-v*`, and `proper-flow-v*` tags. Restrict tag creation or deletion
+`proper-model-prompts-v*`, `proper-pacify-v*`, `proper-video-v*`, and `proper-flow-v*` tags. Restrict tag creation or deletion
 to maintainers. Main-branch rules must allow the
 release maintainer to bypass a PR-only rule for the script's atomic
 version-commit plus tag push. After the first trusted release succeeds, set each
@@ -127,6 +131,7 @@ npm --prefix proper-llm-router install
 npm --prefix proper-pacify install
 npm --prefix proper-compact install
 npm --prefix proper-model-prompts install
+npm --prefix proper-video install
 
 git config core.hooksPath .beads/hooks
 pre-commit install-hooks

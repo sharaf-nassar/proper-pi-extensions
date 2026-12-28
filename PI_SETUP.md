@@ -98,6 +98,7 @@ unpinned sources so `pi update --extensions` can update them later.
 | --- | --- | --- |
 | `npm:proper-base` | always | Baseline session behavior for this setup: transcript cleanup, prompt editing and history, image previews, cancellation, session titles, footer layout. |
 | `npm:proper-llm-router` | optional | Routes the first task through Pi's authenticated chat models. CLIProxyAPI quota checks are optional (step 6). |
+| `npm:proper-video` | optional | Attaches local video files natively for supported Gemini and CLIProxyAPI routes during the active run, and points Gemini served by an agent bridge at the agent's own file tool. |
 | `npm:proper-compact` | optional | Summarizes long sessions and adds branch-scoped transcript recall. |
 | `npm:proper-model-prompts` | optional | Applies built-in and user-defined instructions by model and run mode. |
 | `npm:proper-pacify` | optional | Rewrites your prompt's tone to neutral and direct without changing what it asks for. |
@@ -126,7 +127,9 @@ Selection rules:
 - For `proper-flow` parallel workflows, offer `pi-subagents` 0.91.0 or newer
   with workflow scripts enabled. Do not assume the user chose it.
 - When installing both the CLIProxyAPI provider and `proper-compact`, install
-  the provider first so its proactive compaction hook runs first.
+  the provider first so its proactive compaction hook runs first. When
+  installing both `proper-video` and `proper-compact`, install `proper-video`
+  before `proper-compact`.
 - Accept "all", "none", or any subset. Never install an unselected package.
 
 Then install exactly the accepted set:
@@ -164,12 +167,14 @@ packages. Run only the pairs for packages the user actually installed:
 pi remove npm:proper-base
 pi remove npm:proper-llm-router
 pi remove npm:proper-pacify
+pi remove npm:proper-video
 pi remove npm:proper-compact
 pi remove npm:proper-model-prompts
 pi remove npm:proper-flow
 pi install "$REPO_ROOT/proper-base"
 pi install "$REPO_ROOT/proper-llm-router"
 pi install "$REPO_ROOT/proper-pacify"
+pi install "$REPO_ROOT/proper-video"
 pi install "$REPO_ROOT/proper-compact"
 pi install "$REPO_ROOT/proper-model-prompts"
 pi install "$REPO_ROOT/proper-flow"

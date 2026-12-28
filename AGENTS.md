@@ -2,7 +2,8 @@
 
 Independently installable local Pi packages: `proper-base/` (TS extension),
 `proper-llm-router/` (TS routing extension + exemplar corpus),
-`proper-pacify/` (TS tone-rewriting extension), `proper-compact/` (TS compaction
+`proper-pacify/` (TS tone-rewriting extension), `proper-video/` (TS ephemeral
+native video input extension), `proper-compact/` (TS compaction
 and transcript recall extension), `proper-model-prompts/` (TS per-model system
 prompt extension), and `proper-flow/`
 (workflow prompts + Beads formulas + implementation rail). Root is NOT an npm
@@ -31,6 +32,7 @@ npm --prefix proper-llm-router install
 npm --prefix proper-pacify install
 npm --prefix proper-compact install
 npm --prefix proper-model-prompts install
+npm --prefix proper-video install
 git config core.hooksPath .beads/hooks
 pre-commit install-hooks
 ```
@@ -65,8 +67,8 @@ package, add its notes to `<package>/CHANGELOG.md` under a `## [x.y.z]`
 heading for the version being released. Pi shows those entries to users
 after an update, and the commit gate rejects a release without one. The
 GitHub release workflow verifies and packs without OIDC, then publishes the
-exact artifact from a protected `npm-release` environment. Every package
-has its npm trusted publisher registered and a matching `<package>-v*` tag
+exact artifact from a protected `npm-release` environment. Published packages
+have their npm trusted publisher registered and a matching `<package>-v*` tag
 policy on that environment. A brand-new package needs one
 maintainer-authenticated first publish, then `npm trust github <package>
 --file publish-npm.yml --repo sharaf-nassar/proper-pi-extensions --env
@@ -91,11 +93,13 @@ workflow can publish it.
   and deletes a legacy manual chat entry for it (JSONC files are
   left alone and need a manual edit). Stray
   requests on the placeholder run on the router's `fallbackModel`.
-- Toolchain: Node 22.19+, Pi 1.12.0 tested (proper-llm-router requires
+- Toolchain: Node 22.19+, Pi 1.12.0 tested (proper-video requires
+  1.9.0 for Google AI Ultra Interactions, run-trigger `messageType`, and
+  model-only tool exposure; proper-llm-router requires
   1.1.0 for Claude Haiku 5.5 in the built-in catalog; proper-pacify requires 0.99.0
   for prompt preflight dispositions; proper-compact and
   proper-model-prompts require 0.87.0), TypeScript 6.
-- No global installation or provider inference belongs in the proper-compact
-  or proper-model-prompts offline test gates.
+- No global installation or provider inference belongs in the proper-compact,
+  proper-model-prompts, or proper-video offline test gates.
 - `npm run test:subagents` in proper-model-prompts/ is an opt-in smoke run of
   the installed `pi` and pi-subagents with a fake provider; it is not gated.

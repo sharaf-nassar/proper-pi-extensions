@@ -7,6 +7,7 @@
     "proper-flow": "proper-flow/package.json",
     "proper-llm-router": "proper-llm-router/package.json",
     "proper-model-prompts": "proper-model-prompts/package.json",
-    "proper-pacify": "proper-pacify/package.json"
+    "proper-pacify": "proper-pacify/package.json",
+    "proper-video": "proper-video/package.json"
   }
 }

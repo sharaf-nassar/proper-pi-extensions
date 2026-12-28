@@ -10,6 +10,7 @@ const PACKAGES = [
 	"proper-llm-router",
 	"proper-model-prompts",
 	"proper-pacify",
+	"proper-video",
 ];
 const LOCKED_PACKAGES = [
 	"proper-base",
@@ -17,6 +18,7 @@ const LOCKED_PACKAGES = [
 	"proper-llm-router",
 	"proper-model-prompts",
 	"proper-pacify",
+	"proper-video",
 ];
 
 function run(command, args, cwd = ".") {
@@ -49,6 +51,7 @@ function fast() {
 	run("npm", ["run", "test:unit"], "proper-llm-router");
 	run("npm", ["test"], "proper-model-prompts");
 	run("npm", ["run", "test"], "proper-pacify");
+	run("npm", ["test"], "proper-video");
 	for (const cwd of LOCKED_PACKAGES) run("npm", ["run", "typecheck"], cwd);
 	for (const cwd of LOCKED_PACKAGES) {
 		run("npm", ["ci", "--ignore-scripts", "--dry-run", "--offline"], cwd);
