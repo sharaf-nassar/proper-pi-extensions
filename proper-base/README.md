@@ -401,10 +401,13 @@ justify a fresh context to subagents without waiting to be asked. It keeps seque
 to the same area in the main session, and writes the final answer itself. Your
 own instructions still take priority.
 
-If the session has scoped models (from `--models`, `enabledModels`, or
-`/scoped-models`), the prompt names them as the only models subagents may use
-and asks the agent to pick one per task by difficulty and cost. The
-`llm-router/auto` placeholder is left out. Sessions without either tool keep
+The agent does not choose a model per task. The prompt tells it to leave the
+`model` argument out, so each child runs on the model pi-subagents resolves for
+its agent: `subagents.agentOverrides.<name>.model`, the agent's own `model`,
+`subagents.defaultModel`, then the session's model. Set role models there, for
+example a cheaper model for `scout`; without them every child uses the
+session's model. The agent passes `model` only when you name one or when it
+retries a task on a stronger model. Sessions without either tool keep
 their system prompt unchanged. Set `"proactiveDelegation": false` in
 `~/.pi/agent/proper-base.json` to keep pi-subagents' own instructions.
 

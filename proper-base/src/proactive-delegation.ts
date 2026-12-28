@@ -31,6 +31,9 @@ const PROACTIVE_LOADER_SENTENCES =
  * the boundaries and legibility line OpenAI's GPT-6 Astra model guide pairs
  * with it: delegate independent, sizeable work; keep sequential, small, and
  * same-area edits local; own synthesis; keep inter-agent messages readable.
+ * The last paragraph follows Codex's spawn tool: children run on configured
+ * or inherited models, and the parent overrides one only on request or to
+ * escalate.
  */
 export const PROACTIVE_DELEGATION_TEXT = `# Multi-agent mode
 
@@ -38,28 +41,9 @@ Proactive multi-agent delegation is active. Any earlier instruction requiring an
 
 If at any point you can parallelize work by delegating tasks to another agent (no matter if you are root or a subagent), you should do so with the subagent tool if it could save time or improve quality.
 
-Delegate work that is independent and large enough to justify a fresh context; keep tightly sequential steps, small tasks where coordination costs more than it saves, and edits to the same area in this session. You own synthesis and the final answer: read every result and decide yourself, never hand a child "based on the findings, do X". Messages you send to other agents may be read by a human, so ensure they are legible and always put proper spaces between words and numbers.`;
+Delegate work that is independent and large enough to justify a fresh context; keep tightly sequential steps, small tasks where coordination costs more than it saves, and edits to the same area in this session. You own synthesis and the final answer: read every result and decide yourself, never hand a child "based on the findings, do X". Messages you send to other agents may be read by a human, so ensure they are legible and always put proper spaces between words and numbers.
 
-const MODEL_CHOICE_HEADER =
-	"For every delegation choose the model best suited to that task's difficulty and cost, passing it as the subagent tool's exact provider/id model argument. If an active routing extension advertises a task-text override, include that override as well; model= alone does not pin a routed child. Bounded, well-specified subtasks suit cheaper or faster models; reserve the strongest models for decomposition, review, and hard reasoning. Choose only from these models enabled in this session:";
-
-/** A scoped model as the delegation text names it. */
-export type ScopedModelRef = { provider: string; id: string };
-
-/** The placeholder is a routing entry point, not a concrete model choice. */
-const PLACEHOLDER_PROVIDER = "llm-router";
-
-function modelChoiceText(models: readonly ScopedModelRef[]): string {
-	const ids = [
-		...new Set(
-			models
-				.filter((m) => m.provider !== PLACEHOLDER_PROVIDER)
-				.map((m) => `${m.provider}/${m.id}`),
-		),
-	];
-	if (ids.length === 0) return "";
-	return `\n\n${MODEL_CHOICE_HEADER}\n${ids.map((id) => `- ${id}`).join("\n")}`;
-}
+Omit the subagent tool's model argument: each agent runs on the model configured for it, or else on this session's model. Pass model only when the user names one, or to retry a task on a stronger model after a child failed it or answered it inadequately.`;
 
 /** `"proactiveDelegation": false` in the agent directory's `proper-base.json` turns it off. */
 export function readProactiveDelegationEnabled(agentDir: string): boolean {
@@ -77,7 +61,6 @@ export function readProactiveDelegationEnabled(agentDir: string): boolean {
 export function applyProactiveDelegation(
 	options: NormalizedBuildSystemPromptOptions,
 	hasSubagentTool: boolean,
-	scopedModels: readonly ScopedModelRef[] = [],
 ): void {
 	if (
 		!hasSubagentTool ||
@@ -108,6 +91,6 @@ export function applyProactiveDelegation(
 	appendPromptSection(
 		options,
 		"proper_base_delegation",
-		`${PROACTIVE_DELEGATION_TEXT}${modelChoiceText(scopedModels)}`,
+		PROACTIVE_DELEGATION_TEXT,
 	);
 }

@@ -70,24 +70,13 @@ test("rewrites policy fields without freezing later prompt composition", async (
 	assert.ok(prompt.includes(PROACTIVE_DELEGATION_TEXT));
 });
 
-test("scoped choices defer to advertised routing overrides without load-order detection", () => {
+test("the section leaves child models to configuration and lists none", () => {
 	const state = options();
-	applyProactiveDelegation(state, true, [
-		{ provider: "llm-router", id: "auto" },
-		{ provider: "cliproxyapi", id: "gpt-6-astra" },
-		{ provider: "cliproxyapi", id: "claude-opus-5" },
-		{ provider: "cliproxyapi", id: "gpt-6-astra" },
-	]);
+	applyProactiveDelegation(state, true);
 	const text = state.sections.proper_base_delegation ?? "";
-	assert.match(
-		text,
-		/include that override as well; model= alone does not pin a routed child/,
-	);
-	assert.deepEqual(
-		text.split("\n").filter((line) => line.startsWith("- ")),
-		["- cliproxyapi/gpt-6-astra", "- cliproxyapi/claude-opus-5"],
-	);
-	assert.doesNotMatch(text, /llm-router\/auto/);
+	assert.match(text, /Omit the subagent tool's model argument/);
+	assert.match(text, /Pass model only when the user names one, or to retry/);
+	assert.doesNotMatch(text, /^- /m);
 });
 
 test("a loader-only session rewrites the loader's ask-first tool line", () => {

@@ -607,17 +607,14 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	// @lat: [[lat.md/proper-base/lifecycle#Prompt history lifecycle#Proactive delegation]]
-	pi.on("before_agent_start", async (event, ctx) => {
+	pi.on("before_agent_start", (event) => {
 		if (!readProactiveDelegationEnabled(getAgentDir())) return;
 		const tools =
 			event.systemPromptOptions?.selectedTools ?? pi.getActiveTools?.() ?? [];
-		// The prompt names the scope, so apply any catalog change first.
-		await modelScope.sync();
 		applyProactiveDelegation(
 			event.systemPromptOptions,
 			// Older pi-subagents versions can start with only their loader active.
 			tools.includes("subagent") || tools.includes("subagents_enable"),
-			ctx.scopedModels.map((scoped) => scoped.model),
 		);
 	});
 
