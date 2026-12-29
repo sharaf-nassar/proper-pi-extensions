@@ -13,6 +13,7 @@ import { createVideoSession, makeSyntheticMp4 } from "./fixture.ts";
 const STATIC_LINE = "Use read_video instead of read for local video files";
 const SNIPPET = "- read_video:";
 const NATIVE_LINE = "open them directly with your native read_file tool";
+const LIMITS_LINE = "only the most recent video read stays visible";
 
 // @lat: [[proper-video/tests#Native agent routes]]
 test("models served by an agent bridge are pointed at the agent's own file tool, per run and per model", async (t) => {
@@ -101,6 +102,11 @@ test("models served by an agent bridge are pointed at the agent's own file tool,
 	assert.ok(prompt(0).includes(NATIVE_LINE));
 	assert.ok(!prompt(0).includes(STATIC_LINE));
 	assert.ok(!prompt(0).includes(SNIPPET));
+	assert.ok(prompt(0).includes(LIMITS_LINE));
+	// Pi rebuilds the prompt before each later turn; the edit must outlive the first.
+	assert.ok(prompt(5).includes(NATIVE_LINE));
+	assert.ok(prompt(5).includes(LIMITS_LINE));
+	assert.ok(!prompt(5).includes(SNIPPET));
 	assert.match(lastResult(1), /"isError":true/u);
 	assert.match(
 		lastResult(1),
@@ -134,6 +140,9 @@ test("models served by an agent bridge are pointed at the agent's own file tool,
 	assert.ok(!prompt(6).includes(NATIVE_LINE));
 	assert.ok(!prompt(6).includes(STATIC_LINE));
 	assert.ok(!prompt(6).includes(SNIPPET));
+	assert.ok(!prompt(6).includes(LIMITS_LINE));
+	assert.ok(!prompt(8).includes(STATIC_LINE));
+	assert.ok(!prompt(8).includes(SNIPPET));
 	assert.match(lastResult(7), /This model has no native video input/u);
 	assert.match(lastResult(8), /does not support native video input/u);
 
@@ -172,6 +181,9 @@ test("models served by an agent bridge are pointed at the agent's own file tool,
 	const blockedPrompt = String(blocked.wireRequests[0]?.body.systemPrompt);
 	assert.ok(!blockedPrompt.includes(NATIVE_LINE));
 	assert.ok(!blockedPrompt.includes(STATIC_LINE));
+	const blockedLaterPrompt = String(blocked.wireRequests[2]?.body.systemPrompt);
+	assert.ok(!blockedLaterPrompt.includes(STATIC_LINE));
+	assert.ok(!blockedLaterPrompt.includes(SNIPPET));
 	const blockedLastResult = (index: number) => {
 		const messages = (blocked.wireRequests[index]?.body.messages ??
 			[]) as Array<{ role: string }>;
@@ -214,10 +226,10 @@ test("models served by an agent bridge are pointed at the agent's own file tool,
 		);
 	assert.equal(
 		virtualBlockedStart.systemPromptOptions.toolSnippets.read_video,
-		undefined,
+		"",
 	);
-	assert.equal(
+	assert.deepEqual(
 		virtualBlockedStart.systemPromptOptions.toolGuidelines.read_video,
-		undefined,
+		[],
 	);
 });

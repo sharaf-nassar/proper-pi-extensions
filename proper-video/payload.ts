@@ -80,6 +80,8 @@ const BUILTIN_RULES: Readonly<Record<VideoWire, readonly VideoRule[]>> = {
 export interface NativeRoute {
 	tool: string;
 	options: string;
+	/** What the agent's tool drops without saying why, as a prompt rule. */
+	limits: string;
 }
 
 // Agent bridges expose no request to inject into; their agent reads the file.
@@ -90,6 +92,9 @@ const NATIVE_ROUTES: Readonly<
 		tool: "read_file",
 		options:
 			'VideoOptions: FPS, StartTime/EndTime, ContentLayers ["frames","audio"]',
+		// Measured on gemini-4-neon, 2026-12-28: 44.4 MiB read, 60.0 MiB did not.
+		limits:
+			"Read one video window per turn and write down what you see before the next read: only the most recent video read stays visible, so parallel and earlier reads turn into `omitted: unavailable`. A file over about 45 MB returns `omitted: unavailable` at any setting, so trim or transcode it below that first.",
 		// agy refuses video on its Claude models.
 		rules: [{ models: ["gemini-*"], allow: true }],
 	},
@@ -327,7 +332,7 @@ export function resolveNativeRoute(
 	if (!config.enabled || !model) return undefined;
 	const route = NATIVE_ROUTES[model.api];
 	if (!route || !isAllowed(route.rules, model, config)) return undefined;
-	return { tool: route.tool, options: route.options };
+	return route;
 }
 
 export function formatVideoRefMarker(refId: string): string {

@@ -169,6 +169,11 @@ installed `proper-video` directory to
 - On agent bridges (`agy-bridge`), the remote agent enforces its own size,
   format, and context limits; `maxFileBytes`, `maxRunBytes`, and token
   estimates do not apply.
+- agy's `read_file` returns `omitted: unavailable` with no reason for a video
+  over about 45 MB, and keeps only the most recent video read visible to the
+  model. proper-video tells the model to read one window per turn and to trim
+  or transcode larger files first. These numbers were measured on
+  `gemini-4-neon` and can change with agy.
 - On agent bridges, `images.blockImages: true` withholds all video guidance but
   cannot stop the external agent from opening a file with its own tool.
 - On `pi-antigravity-bridge`'s `stream-json` engine, a native video read can

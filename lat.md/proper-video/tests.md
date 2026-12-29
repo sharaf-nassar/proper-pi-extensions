@@ -40,7 +40,7 @@ Cases cover string `function_result.result` conversion, compound `call_id|fc_id`
 
 A real AgentSession on a stand-in `agy-bridge` provider verifies that bridge models are pointed at the agent's own file tool and that the prompt lines follow the model.
 
-Cases cover rule evaluation (Gemini allowed, Claude denied, user deny and allow rules, never an inject route), the native line replacing the stock lines for Gemini, the `read` guard and `read_video` both returning the pointer with the resolved path, rejection of missing, directory, and empty paths, no bytes in any request, Claude on the same bridge getting no lines and truthful refusals, the stock lines returning on an inject route in the same session, and blocked media withholding the pointer in the prompt, `read` guard, `read_video`, and virtual-selection prompts.
+Cases cover rule evaluation (Gemini allowed, Claude denied, user deny and allow rules, never an inject route), the native line and its limits rule replacing the stock lines for Gemini on the first and on a later turn of the same run, the `read` guard and `read_video` both returning the pointer with the resolved path, rejection of missing, directory, and empty paths, no bytes in any request, Claude on the same bridge getting no lines on any turn and truthful refusals, the stock lines returning on an inject route in the same session, and blocked media withholding the pointer in the prompt, `read` guard, `read_video`, and virtual-selection prompts.
 
 ## Live sessions and run lifecycle
 

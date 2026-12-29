@@ -572,13 +572,15 @@ export default function properVideo(
 		}
 		const native = config && resolveNativeRoute(model, config);
 		const { toolSnippets, toolGuidelines } = event.systemPromptOptions;
-		delete toolSnippets[READ_VIDEO_TOOL];
+		// Blank, not deleted: Pi merges its base lines back over deleted keys before each later turn.
+		toolSnippets[READ_VIDEO_TOOL] = "";
 		if (native) {
 			toolGuidelines[READ_VIDEO_TOOL] = [
 				`Local video files: open them directly with ${nativeAdvice(native)}. Do not use read, ${READ_VIDEO_TOOL}, or frame extraction for them.`,
+				native.limits,
 			];
 		} else {
-			delete toolGuidelines[READ_VIDEO_TOOL];
+			toolGuidelines[READ_VIDEO_TOOL] = [];
 		}
 	});
 
