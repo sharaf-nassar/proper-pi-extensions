@@ -2,8 +2,8 @@
 
 Independently installable local Pi packages: `proper-base/` (TS extension),
 `proper-llm-router/` (TS routing extension + exemplar corpus),
-`proper-pacify/` (TS tone-rewriting extension), `proper-video/` (TS ephemeral
-native video input extension), `proper-compact/` (TS compaction
+`proper-pacify/` (TS tone-rewriting extension), `proper-video/` (TS video
+question-answering extension), `proper-compact/` (TS compaction
 and transcript recall extension), `proper-model-prompts/` (TS per-model system
 prompt extension), and `proper-flow/`
 (workflow prompts + Beads formulas + implementation rail). Root is NOT an npm
@@ -94,8 +94,7 @@ workflow can publish it.
   left alone and need a manual edit). Stray
   requests on the placeholder run on the router's `fallbackModel`.
 - Toolchain: Node 22.19+, Pi 1.12.0 tested (proper-video requires
-  1.9.0 for Google AI Ultra Interactions, run-trigger `messageType`, and
-  model-only tool exposure; proper-llm-router requires
+  1.9.0 for Google AI Ultra Interactions and model-only tool exposure; proper-llm-router requires
   1.1.0 for Claude Haiku 5.5 in the built-in catalog; proper-pacify requires 0.99.0
   for prompt preflight dispositions; proper-compact and
   proper-model-prompts require 0.87.0), TypeScript 6.

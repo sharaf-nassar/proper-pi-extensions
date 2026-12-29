@@ -16,7 +16,7 @@ Ponytail, without copying local credentials or private integrations.
 | [proper-base](./proper-base/README.md) | Pi extension | Improves transcripts, session titles, `/clear`, prompt history and search, editor keys, autocomplete, fullscreen navigation, image handling, cancellation, and footer layout. |
 | [proper-llm-router](./proper-llm-router/README.md) | Pi extension | Routes each session's first task to one of eight model slots, then handles command pins, per-task overrides, quota swaps, fallbacks, and `ultra` thinking support. Requires Pi 1.1.0. |
 | [proper-pacify](./proper-pacify/README.md) | Pi extension | Adds `/pacify`, `/pacify-session`, and `/pacify-config` for tone-only prompt rewriting, automatic prompt interception, and before/after session entries. Requires Pi 0.99.0. |
-| [proper-video](./proper-video/README.md) | Pi extension | Adds `read_video`, guards `read` on video files, injects ephemeral inline video payloads for supported Gemini Interactions and CLIProxyAPI routes, and points Gemini served by pi-antigravity-bridge at the agent's own file tool. Requires Pi 1.9.0. |
+| [proper-video](./proper-video/README.md) | Pi extension | Adds `read_video`, which sends a local video and a question to a video-capable model (Gemini through pi-antigravity-bridge or Google Interactions, GLM through CLIProxyAPI) and returns the answer as text, from any session model. Guards `read` on video files. |
 | [proper-compact](./proper-compact/README.md) | Pi extension | Compacts from the cached conversation, keeps user messages word for word, and adds branch-scoped transcript recall. Requires Pi 0.87.0. |
 | [proper-model-prompts](./proper-model-prompts/README.md) | Pi extension | Prepends or appends your own system prompt text for the models and run modes you choose, and ships built-in Claude and GPT prompts adapted from Anthropic's and OpenAI's prompting guides, in the main session and in pi-subagents children. Requires Pi 0.87.0. |
 | [proper-flow](./proper-flow/README.md) | Pi prompt package | Adds `/triage`, `/file`, `/spec`, `/refine`, and `/implement-ready` for filing, planning, refining, and implementing Beads work, and ships the `constitution` and `speckit` formulas plus the worktree, retry, integration, and audit rail behind them. |
@@ -66,8 +66,7 @@ notices trigger installation on the next supported launch. Disable them with
 **Automatic updates** in `/settings`. No separate updater package is needed.
 
 Install order does not matter for `proper-pacify`; it pacifies prompts above
-Pi's extension handler chain. When using both `proper-video` and
-`proper-compact`, install `proper-video` before `proper-compact`.
+Pi's extension handler chain.
 
 Pi supplies the extensions' core peer packages. proper-base also depends on
 `sharp` for image previews; its local checkout needs `npm install`. For the

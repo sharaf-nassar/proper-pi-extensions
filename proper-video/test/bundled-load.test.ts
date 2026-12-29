@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { moduleLoader } from "./module-loader.ts";
 
 // @lat: [[proper-video/tests#Bundled loading]]
-test("distributed sources load through Pi virtual package roots and register one model-only tool with lifecycle hooks", async () => {
+test("distributed sources load through Pi virtual package roots and register one model-only tool and its two hooks", async () => {
 	const jiti = await moduleLoader();
 	const directory = await mkdtemp(join(tmpdir(), "proper-video-bundled-"));
 	try {
@@ -53,16 +53,10 @@ test("distributed sources load through Pi virtual package roots and register one
 		assert.equal(tools.length, 1);
 		assert.equal(tools[0]?.name, "read_video");
 		assert.equal(tools[0]?.exposure, "model-only");
-		assert.equal(tools[0]?.executionMode, "sequential");
-		assert.ok(handlers.has("tool_call"));
-		assert.ok(handlers.has("before_provider_request"));
-		assert.ok(handlers.has("cache_warming_decision"));
-		assert.ok(handlers.has("before_agent_start"));
-		assert.ok(handlers.has("agent_settled"));
-		assert.ok(handlers.has("session_start"));
-		assert.ok(handlers.has("session_tree"));
-		assert.ok(handlers.has("session_shutdown"));
-		assert.ok(handlers.has("message_end"));
+		assert.deepEqual([...handlers.keys()].sort(), [
+			"before_agent_start",
+			"tool_call",
+		]);
 		assert.deepEqual(commands, []);
 	} finally {
 		await rm(directory, { recursive: true, force: true });

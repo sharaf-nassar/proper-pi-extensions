@@ -1,5 +1,7 @@
-import { randomBytes } from "node:crypto";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
+import type { AssistantMessage, Usage } from "@earendil-works/pi-ai";
 import {
 	type ExtensionAPI,
 	type ExtensionContext,
@@ -8,320 +10,254 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import {
-	DEFAULT_RESERVE_TOKENS,
 	formatBytes,
 	formatDuration,
+	inspectVideoFile,
 	isVideoPath,
-	type LoadedVideo,
 	loadVideoFile,
-	locateVideoFile,
-	type VideoWire,
+	VideoReadError,
 } from "./media.ts";
 import {
+	type AgentRoute,
+	attachVideoToPayload,
 	CONFIG_FILE,
 	ConfigError,
-	formatVideoRefMarker,
-	injectVideosIntoPayload,
-	isGoogleInteractionsPayload,
-	isNativeRouteApi,
-	isResponsesPayload,
 	loadConfig,
-	type NativeRoute,
-	type PhysicalModel,
 	READ_VIDEO_TOOL,
-	redactAssistantErrorFields,
-	resolveNativeRoute,
+	redactVideoDataUrls,
 	resolveVideoRoute,
-	type StagedVideoLookup,
 	type VideoConfig,
+	type VideoRoute,
 } from "./payload.ts";
-
-const VIRTUAL_MODEL_API = "pi-virtual";
 
 export type VideoToolDetails = {
 	path: string;
-	mimeType: string;
+	model: string;
 	bytes: number;
 	durationSeconds: number | null;
 } | null;
 
-export interface StagedVideoEntry extends StagedVideoLookup {
-	refId: string;
-	toolCallId: string;
-	mimeType: string;
-	rawBytes: number;
-	durationSeconds: number | undefined;
-	estimatedTokens: number | undefined;
+type RegistryModel = NonNullable<ExtensionContext["model"]>;
+
+const WIRE_SYSTEM_PROMPT =
+	"You answer one question about the attached video. Answer only from what you see and hear in it, and say so when something is not visible or audible.";
+
+function agentSystemPrompt(route: AgentRoute): string {
+	return `You answer one question about one local video file. Watch it with your native ${route.tool} tool, which plays a real filesystem path as video (${route.options}). ${route.limits} Read as many windows as the question needs, at a frame rate and resolution that fit it. Answer only from what you saw and heard, and say so when something is not visible or audible. Do not run commands or change files.`;
 }
 
-// @lat: [[proper-video#Run-scoped store and compaction]]
-export class VideoStore {
-	private readonly entries = new Map<string, StagedVideoEntry>();
-	private rawBytesTotal = 0;
-	private pendingTokensTotal = 0;
+/** One question for a model that opens the video itself, run outside this session. */
+export interface WorkerRequest {
+	/** Name of the Pi package that provides the model; the worker loads only this. */
+	package: string;
+	model: string;
+	cwd: string;
+	systemPrompt: string;
+	prompt: string;
+	signal?: AbortSignal;
+}
 
-	get size(): number {
-		return this.entries.size;
-	}
+export interface WorkerAnswer {
+	text: string;
+	usage?: Usage;
+}
 
-	get pendingEstimatedTokens(): number {
-		return this.pendingTokensTotal;
-	}
+export type WorkerRunner = (request: WorkerRequest) => Promise<WorkerAnswer>;
 
-	remainingBytes(maxRunBytes: number): number {
-		return Math.max(0, maxRunBytes - this.rawBytesTotal);
-	}
-
-	stage(loaded: LoadedVideo, toolCallId: string): StagedVideoEntry {
-		const refId = randomBytes(16).toString("hex");
-		const entry: StagedVideoEntry = {
-			refId,
-			toolCallId,
-			filename: loaded.filename,
-			container: loaded.container,
-			mimeType: loaded.mimeType,
-			rawBytes: loaded.rawBytes,
-			data: loaded.data,
-			durationSeconds: loaded.durationSeconds,
-			estimatedTokens: loaded.estimatedTokens,
-		};
-		this.entries.set(refId, entry);
-		this.rawBytesTotal += loaded.rawBytes;
-		this.pendingTokensTotal += loaded.estimatedTokens ?? 0;
-		return entry;
-	}
-
-	get(refId: string): StagedVideoEntry | undefined {
-		return this.entries.get(refId);
-	}
-
-	revokeByToolCallId(toolCallId: string): void {
-		for (const [refId, entry] of this.entries) {
-			if (entry.toolCallId !== toolCallId) continue;
-			this.entries.delete(refId);
-			this.rawBytesTotal = Math.max(0, this.rawBytesTotal - entry.rawBytes);
-			this.pendingTokensTotal = Math.max(
-				0,
-				this.pendingTokensTotal - (entry.estimatedTokens ?? 0),
-			);
+/** The loaded package's path, in a form `pi -e` accepts. */
+function findPackagePath(pi: ExtensionAPI, name: string): string | undefined {
+	for (const { sourceInfo } of [...pi.getCommands(), ...pi.getAllTools()]) {
+		if (sourceInfo.source.includes(name) || sourceInfo.path.includes(name)) {
+			return sourceInfo.baseDir ?? sourceInfo.path;
 		}
-	}
-
-	markUsageReported(): void {
-		this.pendingTokensTotal = 0;
-	}
-
-	secrets(): string[] {
-		return Array.from(this.entries.values(), (entry) => entry.data);
-	}
-
-	clear(): void {
-		this.entries.clear();
-		this.rawBytesTotal = 0;
-		this.pendingTokensTotal = 0;
-	}
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isVirtualSelection(model: ExtensionContext["model"]): boolean {
-	if (!model) return false;
-	return (
-		model.api === VIRTUAL_MODEL_API ||
-		(model.provider === "llm-router" && model.id === "auto")
-	);
-}
-
-function findAssistantForToolCall(
-	ctx: ExtensionContext,
-	toolCallId: string,
-	toolName: string,
-): PhysicalModel | undefined {
-	const branch = ctx.sessionManager?.getBranch?.();
-	if (!Array.isArray(branch)) return undefined;
-	for (let i = branch.length - 1; i >= 0; i--) {
-		const entry = branch[i];
-		if (entry?.type !== "message") continue;
-		const msg = entry.message;
-		if (msg.role !== "assistant" || msg.api === VIRTUAL_MODEL_API) continue;
-		if (
-			!Array.isArray(msg.content) ||
-			!msg.content.some(
-				(part) =>
-					part.type === "toolCall" &&
-					part.id === toolCallId &&
-					part.name === toolName,
-			)
-		) {
-			continue;
-		}
-		const registered = ctx.modelRegistry?.find?.(msg.provider, msg.model);
-		return {
-			provider: msg.provider,
-			api: registered?.api ?? msg.api,
-			id: msg.model,
-			...(registered?.contextWindow !== undefined
-				? { contextWindow: registered.contextWindow }
-				: {}),
-		};
 	}
 	return undefined;
 }
 
-/** The selected model, unless it is a virtual one that names no real route yet. */
-function concreteSelection(ctx: ExtensionContext): PhysicalModel | undefined {
-	const selected = ctx.model;
-	if (!selected || isVirtualSelection(selected)) return undefined;
+function piInvocation(args: string[]): { command: string; args: string[] } {
+	const script = process.argv[1];
+	return script && existsSync(script)
+		? { command: process.execPath, args: [script, ...args] }
+		: { command: "pi", args };
+}
+
+function addUsage(total: Usage | undefined, next: Usage): Usage {
+	if (!total) return next;
 	return {
-		provider: selected.provider,
-		api: selected.api,
-		id: selected.id,
-		contextWindow: selected.contextWindow,
+		...total,
+		input: total.input + next.input,
+		output: total.output + next.output,
+		cacheRead: total.cacheRead + next.cacheRead,
+		cacheWrite: total.cacheWrite + next.cacheWrite,
+		totalTokens: total.totalTokens + next.totalTokens,
 	};
 }
 
-export function resolveExecutionModel(
-	ctx: ExtensionContext,
-	toolCallId: string,
-	toolName = READ_VIDEO_TOOL,
-): PhysicalModel | undefined {
-	return (
-		findAssistantForToolCall(ctx, toolCallId, toolName) ??
-		concreteSelection(ctx)
-	);
-}
-
-const nativeAdvice = (route: NativeRoute) =>
-	`your native ${route.tool} tool, which accepts real filesystem paths for media on this model (${route.options})`;
-
-export function resolvePayloadModel(
-	ctx: ExtensionContext,
-	payload: unknown,
-	config: VideoConfig,
-): PhysicalModel | undefined {
-	if (!isRecord(payload) || typeof payload.model !== "string" || !payload.model)
-		return undefined;
-	const payloadModelId = payload.model;
-	const selected = ctx.model;
-	if (!selected) return undefined;
-
-	// Concrete selection: must match payload.model directly; never consult older turns.
-	if (!isVirtualSelection(selected)) {
-		if (selected.id !== payloadModelId) return undefined;
-		return {
-			provider: selected.provider,
-			api: selected.api,
-			id: selected.id,
-			contextWindow: selected.contextWindow,
-		};
-	}
-
-	// Virtual selection: resolve physical candidates from the model registry and fail closed
-	// whenever any candidate matching the wire shape is unauthorized.
-	const allPhysical = (ctx.modelRegistry?.getAll?.() ?? []).filter(
-		(candidate) =>
-			candidate.api !== VIRTUAL_MODEL_API && candidate.id === payloadModelId,
-	);
-	if (allPhysical.length === 0) return undefined;
-
-	const toPhysical = (
-		candidate: (typeof allPhysical)[number],
-	): PhysicalModel => ({
-		provider: candidate.provider,
-		api: candidate.api,
-		id: candidate.id,
-		contextWindow: candidate.contextWindow,
-	});
-
-	let expectedWire: VideoWire;
-	let candidates: PhysicalModel[];
-	if (isGoogleInteractionsPayload(payload)) {
-		expectedWire = "google-interactions";
-		candidates = allPhysical
-			.filter((candidate) => candidate.api === "google-interactions")
-			.map(toPhysical);
-	} else if (isResponsesPayload(payload)) {
-		expectedWire = "cliproxyapi-responses";
-		candidates = allPhysical
-			.filter(
-				(candidate) =>
-					candidate.api !== "google-interactions" &&
-					!isNativeRouteApi(candidate.api),
-			)
-			.map(toPhysical);
-	} else {
-		return undefined;
-	}
-
-	if (candidates.length === 0) return undefined;
-	if (
-		!candidates.every(
-			(candidate) => resolveVideoRoute(candidate, config) === expectedWire,
-		)
-	) {
-		return undefined;
-	}
-	return candidates[0];
-}
+/**
+ * Runs the question in a child Pi that loads only the model's own package. A separate process is
+ * required: an agent bridge runs one turn at a time, and the session's turn is the one waiting on
+ * this tool call.
+ */
+// @lat: [[proper-video#Agent workers]]
+export const piWorker =
+	(pi: ExtensionAPI): WorkerRunner =>
+	(request) =>
+		new Promise((resolve, reject) => {
+			const extension = findPackagePath(pi, request.package);
+			if (!extension) {
+				reject(
+					new VideoReadError(
+						`Cannot find the loaded ${request.package} package that provides ${request.model}.`,
+					),
+				);
+				return;
+			}
+			const { command, args } = piInvocation([
+				"-p",
+				"--mode",
+				"json",
+				"--no-session",
+				"--no-extensions",
+				"-e",
+				extension,
+				"--no-tools",
+				"--no-skills",
+				"--no-context-files",
+				"--no-prompt-templates",
+				"--no-themes",
+				"--model",
+				request.model,
+				"--system-prompt",
+				request.systemPrompt,
+				request.prompt,
+			]);
+			const child = spawn(command, args, {
+				cwd: request.cwd,
+				stdio: ["ignore", "pipe", "pipe"],
+				...(request.signal ? { signal: request.signal } : {}),
+			});
+			let pending = "";
+			let stderr = "";
+			let last: AssistantMessage | undefined;
+			let usage: Usage | undefined;
+			const readLine = (line: string) => {
+				if (!line.startsWith("{")) return;
+				let event: { type?: string; message?: AssistantMessage };
+				try {
+					event = JSON.parse(line);
+				} catch {
+					return;
+				}
+				if (event.type !== "message_end" || event.message?.role !== "assistant")
+					return;
+				last = event.message;
+				if (last.usage) usage = addUsage(usage, last.usage);
+			};
+			child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+				const lines = (pending + chunk).split("\n");
+				pending = lines.pop() ?? "";
+				for (const line of lines) readLine(line);
+			});
+			child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+				stderr = (stderr + chunk).slice(-2000);
+			});
+			child.on("error", (error) =>
+				reject(
+					request.signal?.aborted
+						? new VideoReadError("Video question cancelled.")
+						: new VideoReadError(`Cannot start a Pi worker: ${error.message}`),
+				),
+			);
+			child.on("close", (code) => {
+				readLine(pending);
+				const text =
+					last?.content
+						.flatMap((part) => (part.type === "text" ? [part.text] : []))
+						.join("\n")
+						.trim() ?? "";
+				if (last?.stopReason === "stop" && text) {
+					resolve({ text, ...(usage ? { usage } : {}) });
+					return;
+				}
+				const reason =
+					last?.errorMessage ||
+					stderr.trim().split("\n").at(-1) ||
+					`the worker exited with code ${code} and no answer`;
+				reject(
+					new VideoReadError(`${request.model} did not answer: ${reason}`),
+				);
+			});
+		});
 
 function isMediaBlocked(pi: ExtensionAPI): boolean {
-	const settings = pi.getSettings?.();
-	return !settings || settings.images?.blockImages === true;
+	const images = pi.getSettings?.().images;
+	return images?.blockImages === true;
 }
 
-function resolveReserveTokens(
-	pi: ExtensionAPI,
-	model: PhysicalModel | undefined,
-): number {
-	const compaction = pi.getSettings?.()?.compaction as
-		| {
-				reserveTokens?: unknown;
-				modelOverrides?: Record<string, { reserveTokens?: unknown }>;
-		  }
-		| undefined;
-	const modelKey = model ? `${model.provider}/${model.id}` : undefined;
-	const override = modelKey
-		? compaction?.modelOverrides?.[modelKey]?.reserveTokens
-		: undefined;
-	if (
-		typeof override === "number" &&
-		Number.isSafeInteger(override) &&
-		override >= 0
-	) {
-		return override;
+function describeVideo(video: {
+	filename: string;
+	container: string;
+	rawBytes: number;
+	durationSeconds: number | undefined;
+}): string {
+	const parts = [video.container.toUpperCase(), formatBytes(video.rawBytes)];
+	if (video.durationSeconds !== undefined) {
+		parts.push(`~${formatDuration(video.durationSeconds)}`);
 	}
-	const ordinary = compaction?.reserveTokens;
-	if (
-		typeof ordinary === "number" &&
-		Number.isSafeInteger(ordinary) &&
-		ordinary >= 0
-	) {
-		return ordinary;
-	}
-	return DEFAULT_RESERVE_TOKENS;
+	return `${video.filename} (${parts.join(", ")})`;
 }
 
-function formatStagedSummary(entry: StagedVideoEntry): string {
-	const parts = [entry.mimeType, formatBytes(entry.rawBytes)];
-	if (entry.durationSeconds !== undefined) {
-		parts.push(`~${formatDuration(entry.durationSeconds)}`);
-	} else {
-		parts.push(`${entry.container.toUpperCase()}, duration unknown`);
-	}
-	if (entry.estimatedTokens !== undefined) {
-		parts.push(
-			`~${entry.estimatedTokens.toLocaleString("en-US")} tokens/request`,
+export interface VideoModelChoice {
+	model: RegistryModel;
+	route: VideoRoute;
+}
+
+/**
+ * The model that watches videos: the configured one, else the session's own model when it can
+ * watch video, else the first model Pi has that can, agent routes first because they choose
+ * their own time windows and frame rate. A string is the reason there is none.
+ */
+// @lat: [[proper-video#Video model]]
+export function pickVideoModel(
+	ctx: ExtensionContext,
+	config: VideoConfig,
+): VideoModelChoice | string {
+	if (config.model) {
+		const label = `${config.model.provider}/${config.model.id}`;
+		const model = ctx.modelRegistry.find(
+			config.model.provider,
+			config.model.id,
 		);
+		if (!model) {
+			return `${CONFIG_FILE} names the video model ${label}, which Pi does not have.`;
+		}
+		const route = resolveVideoRoute(model, config);
+		return route
+			? { model, route }
+			: `${CONFIG_FILE} names the video model ${label}, which proper-video cannot show a video to.`;
 	}
-	return `Prepared video ${entry.filename} (${parts.join(", ")}). Native video accompanies this result during the active run on supported models; if no video accompanies this result on a later turn or after a model switch, call ${READ_VIDEO_TOOL} again. ${formatVideoRefMarker(entry.refId)}`;
+	const routed = [
+		...(ctx.model ? [ctx.model] : []),
+		...ctx.modelRegistry.getAvailable(),
+	].flatMap((model) => {
+		const route = resolveVideoRoute(model, config);
+		return route ? [{ model, route }] : [];
+	});
+	const choice =
+		routed[0]?.model === ctx.model
+			? routed[0]
+			: (routed.find(({ route }) => route.kind === "agent") ?? routed[0]);
+	if (choice) return choice;
+	return `No video-capable model is available. Add one to Pi, or name one as "model" in ${CONFIG_FILE}.`;
 }
 
 const readVideoParameters = Type.Object({
 	path: Type.String({
+		description: "Path to the local video file (MP4, MOV, WebM, or MKV)",
+	}),
+	prompt: Type.String({
 		description:
-			"Path to the local video file to inspect (MP4, MOV, WebM, or MKV on supported routes)",
+			"What to find out from the video. Each call is answered on its own, so include everything the answer needs: the question, any time range, and the level of detail wanted.",
 	}),
 });
 
@@ -329,20 +265,9 @@ const readVideoParameters = Type.Object({
 export default function properVideo(
 	pi: ExtensionAPI,
 	configPath = join(getAgentDir(), CONFIG_FILE),
+	runWorker: WorkerRunner = piWorker(pi),
 ): void {
-	const store = new VideoStore();
 	const reportedErrors = new Set<string>();
-	let lastRequestInjectedVideo = false;
-
-	const reportOnce = (
-		ctx: ExtensionContext | undefined,
-		message: string,
-		level: "warning" | "error" = "error",
-	) => {
-		if (reportedErrors.has(message)) return;
-		reportedErrors.add(message);
-		ctx?.ui?.notify?.(message, level);
-	};
 
 	const readConfig = (
 		ctx: ExtensionContext | undefined,
@@ -350,124 +275,171 @@ export default function properVideo(
 		try {
 			return loadConfig(configPath);
 		} catch (error) {
-			if (error instanceof ConfigError) {
-				reportOnce(ctx, `proper-video: ${error.message}`, "error");
-				return undefined;
+			if (!(error instanceof ConfigError)) throw error;
+			const message = `proper-video: ${error.message}`;
+			if (!reportedErrors.has(message)) {
+				reportedErrors.add(message);
+				ctx?.ui?.notify?.(message, "error");
 			}
-			throw error;
+			return undefined;
 		}
 	};
 
-	const resetSessionState = () => {
-		store.clear();
-		reportedErrors.clear();
-		lastRequestInjectedVideo = false;
+	/** Why read_video cannot run right now, or undefined when it can. */
+	const unavailable = (ctx: ExtensionContext): string | undefined => {
+		if (isMediaBlocked(pi)) {
+			return "media attachments are disabled by settings (images.blockImages)";
+		}
+		const config = readConfig(ctx);
+		if (!config) return `${CONFIG_FILE} is invalid`;
+		if (!config.enabled) return "proper-video is disabled";
+		return undefined;
+	};
+
+	// @lat: [[proper-video#Wire requests]]
+	const askOverWire = async (
+		ctx: ExtensionContext,
+		choice: VideoModelChoice & { route: { kind: "wire" } },
+		rawPath: string,
+		prompt: string,
+		maxFileBytes: number,
+		signal: AbortSignal | undefined,
+	) => {
+		const video = await loadVideoFile({
+			rawPath,
+			cwd: ctx.cwd || process.cwd(),
+			wire: choice.route.wire,
+			maxFileBytes,
+			...(signal ? { signal } : {}),
+		});
+		const response = await ctx.modelRegistry.complete(
+			choice.model,
+			{
+				messages: [
+					{
+						role: "system",
+						content: WIRE_SYSTEM_PROMPT,
+						timestamp: Date.now(),
+					},
+					{ role: "user", content: prompt, timestamp: Date.now() },
+				],
+			},
+			{
+				...(signal ? { signal } : {}),
+				// A side request must not replace the session's own conversation state.
+				disableContinuation: true,
+				onPayload: (payload: unknown) => {
+					const next = attachVideoToPayload(payload, choice.route.wire, video);
+					// Sending the question without the video would get a made-up answer.
+					if (!next) {
+						throw new VideoReadError(
+							`The ${choice.route.wire} request has a shape proper-video does not know, so the video was not sent.`,
+						);
+					}
+					return next;
+				},
+			},
+		);
+		const text = response.content
+			.flatMap((part) => (part.type === "text" ? [part.text] : []))
+			.join("\n")
+			.trim();
+		if (response.stopReason !== "stop" || !text) {
+			throw new VideoReadError(
+				`${choice.model.provider}/${choice.model.id} did not answer: ${redactVideoDataUrls(response.errorMessage || response.stopReason, [video.data])}`,
+			);
+		}
+		return { video, text, usage: response.usage };
+	};
+
+	const askAgent = async (
+		ctx: ExtensionContext,
+		choice: VideoModelChoice & { route: { kind: "agent" } },
+		rawPath: string,
+		prompt: string,
+		signal: AbortSignal | undefined,
+	) => {
+		const { agent } = choice.route;
+		const cwd = ctx.cwd || process.cwd();
+		const video = await inspectVideoFile(rawPath, cwd, signal);
+		if (video.rawBytes > agent.maxFileBytes) {
+			throw new VideoReadError(
+				`Video "${video.filename}" is ${formatBytes(video.rawBytes)}, over the ${formatBytes(agent.maxFileBytes)} that ${choice.model.provider}/${choice.model.id} can open. Cut it into parts or re-encode it below that size, then call ${READ_VIDEO_TOOL} on the result.`,
+			);
+		}
+		const answer = await runWorker({
+			package: agent.package,
+			model: `${choice.model.provider}/${choice.model.id}`,
+			cwd,
+			systemPrompt: agentSystemPrompt(agent),
+			prompt: `Video: ${video.resolvedPath} (${describeVideo(video)})\n\n${prompt}`,
+			...(signal ? { signal } : {}),
+		});
+		return { video, ...answer };
 	};
 
 	pi.registerTool({
 		name: READ_VIDEO_TOOL,
 		label: READ_VIDEO_TOOL,
 		description:
-			"Attach a local video file (MP4, MOV, WebM, or MKV on supported routes) so a video-capable model can inspect motion, timing, and audio directly during the current run.",
-		promptSnippet: "Inspect local video files natively on video-capable models",
+			"Ask a video-capable model about a local video file (MP4, MOV, WebM, or MKV). It watches the video, including motion, timing, and audio, and returns its answer as text. Works whatever model is running this session.",
+		promptSnippet:
+			"Ask a video-capable model anything about a local video file",
 		promptGuidelines: [
-			`Use ${READ_VIDEO_TOOL} instead of read for local video files (.mp4, .mov, .webm, .mkv). Staged videos stay attached only for the active run.`,
+			`Use ${READ_VIDEO_TOOL} for local video files (.mp4, .mov, .webm, .mkv), not read or frame extraction. Give it the path and a prompt saying what to find out; a separate video model watches the file and answers in text, and each call starts fresh.`,
 		],
 		parameters: readVideoParameters,
 		exposure: "model-only",
-		executionMode: "sequential",
-		async execute(toolCallId, params, signal, _onUpdate, ctx) {
-			if (isMediaBlocked(pi)) {
-				return {
-					content: [
-						{
-							type: "text",
-							text: "Video omitted: media attachments are disabled by settings (images.blockImages).",
-						},
-					],
-					details: null,
-				};
-			}
-			const config = readConfig(ctx);
-			if (!config?.enabled) {
-				return {
-					content: [
-						{
-							type: "text",
-							text: `Video omitted: ${!config ? "proper-video configuration is invalid" : "proper-video is disabled"}.`,
-						},
-					],
-					details: null,
-				};
-			}
-			const model = resolveExecutionModel(ctx, toolCallId);
-			const native = resolveNativeRoute(model, config);
-			if (native) {
-				const path = await locateVideoFile(
-					params.path,
-					ctx.cwd || process.cwd(),
-					signal,
-				);
-				return {
-					content: [
-						{
-							type: "text",
-							text: `Video not attached: this model reads video itself. Open ${path} with ${nativeAdvice(native)}.`,
-						},
-					],
-					details: null,
-				};
-			}
-			const wire = resolveVideoRoute(model, config);
-			if (!wire) {
-				const label = model
-					? `${model.provider}/${model.id}`
-					: "current selection";
-				return {
-					content: [
-						{
-							type: "text",
-							text: `Video omitted: model ${label} does not support native video input through proper-video.`,
-						},
-					],
-					details: null,
-				};
-			}
-
-			const usage = ctx.getContextUsage?.();
-			const contextWindow = usage?.contextWindow ?? model?.contextWindow ?? 0;
-			const reserveTokens = resolveReserveTokens(pi, model);
-			const loaded = await loadVideoFile({
-				rawPath: params.path,
-				cwd: ctx.cwd || process.cwd(),
-				wire,
-				maxFileBytes: config.maxFileBytes,
-				remainingRunBytes: store.remainingBytes(config.maxRunBytes),
-				...(contextWindow > 0
-					? {
-							contextBudget: {
-								contextWindow,
-								usedTokens: usage?.tokens ?? null,
-								pendingTokens: store.pendingEstimatedTokens,
-								reserveTokens,
-							},
-						}
-					: {}),
-				...(signal ? { signal } : {}),
+		async execute(_toolCallId, params, signal, onUpdate, ctx) {
+			const blocked = unavailable(ctx);
+			if (blocked) throw new VideoReadError(`Video not read: ${blocked}.`);
+			const config = loadConfig(configPath);
+			const choice = pickVideoModel(ctx, config);
+			if (typeof choice === "string") throw new VideoReadError(choice);
+			const label = `${choice.model.provider}/${choice.model.id}`;
+			onUpdate?.({
+				content: [{ type: "text", text: `Asking ${label}...` }],
+				details: null,
 			});
-
-			const entry = store.stage(loaded, toolCallId);
+			const { video, text, usage } =
+				choice.route.kind === "wire"
+					? await askOverWire(
+							ctx,
+							{ model: choice.model, route: choice.route },
+							params.path,
+							params.prompt,
+							config.maxFileBytes,
+							signal,
+						)
+					: await askAgent(
+							ctx,
+							{ model: choice.model, route: choice.route },
+							params.path,
+							params.prompt,
+							signal,
+						);
+			if (usage) {
+				// No session message carries this spend; losing the record must not lose the answer.
+				try {
+					pi.appendUsage({
+						kind: "video",
+						provider: choice.model.provider,
+						model: choice.model.id,
+						usage,
+					});
+				} catch {}
+			}
 			const details: VideoToolDetails = {
-				path: loaded.resolvedPath,
-				mimeType: loaded.mimeType,
-				bytes: loaded.rawBytes,
-				durationSeconds: loaded.durationSeconds ?? null,
+				path: video.resolvedPath,
+				model: label,
+				bytes: video.rawBytes,
+				durationSeconds: video.durationSeconds ?? null,
 			};
 			return {
 				content: [
 					{
 						type: "text",
-						text: formatStagedSummary(entry),
+						text: `${label} watched ${describeVideo(video)} and answered:\n\n${text}`,
 					},
 				],
 				details,
@@ -475,6 +447,7 @@ export default function properVideo(
 		},
 	});
 
+	// @lat: [[proper-video#Guards]]
 	pi.on("tool_call", (event, ctx) => {
 		if (!isToolCallEventType("read", event)) return;
 		if (!isVideoPath(event.input.path)) return;
@@ -482,136 +455,22 @@ export default function properVideo(
 		if (!active.includes(READ_VIDEO_TOOL)) return;
 		const config = readConfig(ctx);
 		if (config && !config.enabled) return;
-		const blocked = "Video files cannot be read as text with read";
-		if (!config) {
-			return {
-				block: true,
-				reason: `${blocked}, and ${CONFIG_FILE} is invalid. Fix ${CONFIG_FILE} first.`,
-			};
-		}
-		if (isMediaBlocked(pi)) {
-			return {
-				block: true,
-				reason: `${blocked}. Media attachments are disabled by settings (images.blockImages).`,
-			};
-		}
-		const model = resolveExecutionModel(ctx, event.toolCallId, "read");
-		const native = resolveNativeRoute(model, config);
-		// An unresolved virtual model may still be routed to one that takes video.
-		const next = native
-			? `Open it with ${nativeAdvice(native)}.`
-			: !model || resolveVideoRoute(model, config)
-				? `Call ${READ_VIDEO_TOOL} instead.`
-				: "This model has no native video input through proper-video.";
-		return { block: true, reason: `${blocked}. ${next}` };
+		const blocked = unavailable(ctx);
+		return {
+			block: true,
+			reason: `Video files cannot be read as text with read. ${blocked ? `${blocked[0]?.toUpperCase()}${blocked.slice(1)}.` : `Call ${READ_VIDEO_TOOL} with a prompt instead.`}`,
+		};
 	});
 
-	pi.on("before_provider_request", (event, ctx) => {
-		lastRequestInjectedVideo = false;
-		if (store.size === 0) return;
-		try {
-			if (isMediaBlocked(pi)) return;
-			const config = readConfig(ctx);
-			if (!config?.enabled) return;
-			const model = resolvePayloadModel(ctx, event.payload, config);
-			const wire = resolveVideoRoute(model, config);
-			if (!model || !wire) {
-				const target = model
-					? `${model.provider}/${model.id}`
-					: "active request model";
-				reportOnce(
-					ctx,
-					`proper-video: skipped staged video because ${target} does not accept native video.`,
-					"warning",
-				);
-				return;
-			}
-			const result = injectVideosIntoPayload(
-				event.payload,
-				wire,
-				model.id,
-				(refId) => store.get(refId),
-			);
-			for (const skipped of result.skippedUnsupportedContainer) {
-				reportOnce(
-					ctx,
-					`proper-video: skipped "${skipped}" because its container is unsupported on ${wire}.`,
-					"warning",
-				);
-			}
-			if (result.injectedCount === 0) return;
-			lastRequestInjectedVideo = true;
-			return result.payload;
-		} catch (error) {
-			const detail = error instanceof Error ? error.message : String(error);
-			reportOnce(
-				ctx,
-				`proper-video: failed to attach video payload (${detail}).`,
-				"error",
-			);
-			return;
-		}
-	});
-
-	pi.on("cache_warming_decision", () => {
-		if (lastRequestInjectedVideo && store.size === 0) return { action: "stop" };
-		return;
-	});
-
-	// @lat: [[proper-video#Native agent routes]]
+	// The prompt must not advertise a tool that can only refuse.
 	pi.on("before_agent_start", (event, ctx) => {
-		if (event.messageType === "user") {
-			store.clear();
-		}
 		const config = isMediaBlocked(pi) ? undefined : readConfig(ctx);
-		const model = concreteSelection(ctx);
-		// Agent bridges forward Pi's prompt verbatim, so the tool's lines must be
-		// true for this run's model. A virtual selection keeps generic lines while enabled.
-		if (config?.enabled && (!model || resolveVideoRoute(model, config))) {
+		if (config?.enabled && typeof pickVideoModel(ctx, config) !== "string") {
 			return;
 		}
-		const native = config && resolveNativeRoute(model, config);
 		const { toolSnippets, toolGuidelines } = event.systemPromptOptions;
 		// Blank, not deleted: Pi merges its base lines back over deleted keys before each later turn.
 		toolSnippets[READ_VIDEO_TOOL] = "";
-		if (native) {
-			toolGuidelines[READ_VIDEO_TOOL] = [
-				`Local video files: open them directly with ${nativeAdvice(native)}. Do not use read, ${READ_VIDEO_TOOL}, or frame extraction for them.`,
-				native.limits,
-			];
-		} else {
-			toolGuidelines[READ_VIDEO_TOOL] = [];
-		}
-	});
-
-	pi.on("agent_settled", () => {
-		store.clear();
-	});
-
-	pi.on("session_start", resetSessionState);
-	pi.on("session_tree", () => {
-		store.clear();
-		lastRequestInjectedVideo = false;
-	});
-	pi.on("session_shutdown", resetSessionState);
-
-	pi.on("message_end", (event) => {
-		if (event.message.role === "toolResult") {
-			if (event.message.toolName === READ_VIDEO_TOOL && event.message.isError) {
-				store.revokeByToolCallId(event.message.toolCallId);
-			}
-			return;
-		}
-		if (event.message.role !== "assistant") return;
-		if (
-			lastRequestInjectedVideo &&
-			event.message.stopReason !== "error" &&
-			event.message.stopReason !== "aborted"
-		) {
-			store.markUsageReported();
-		}
-		const scrubbed = redactAssistantErrorFields(event.message, store.secrets());
-		if (scrubbed === event.message) return;
-		return { message: scrubbed };
+		toolGuidelines[READ_VIDEO_TOOL] = [];
 	});
 }

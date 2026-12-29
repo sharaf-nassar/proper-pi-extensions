@@ -1,623 +1,303 @@
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { DEFAULT_CONFIG, parseConfig } from "../payload.ts";
-import { resolvePayloadModel } from "../video.ts";
 import {
 	createVideoSession,
+	makeBox,
 	makeEbmlContainer,
+	makeFtyp,
+	makeMvhdV0,
 	makeSyntheticMp4,
 } from "./fixture.ts";
 
-// @lat: [[proper-video/tests#Live sessions and run lifecycle]]
-test("live AgentSession covers MP4/WebM injection, settle eviction, multi-clip budgets, steering, virtual routes, error revocation, diagnostics redaction, and reload", async (t) => {
-	const scratchDir = (await createVideoSession(t)).dir;
-	const sessionJsonl = join(scratchDir, "persisted.jsonl");
-	let capturedDownstream: unknown;
-	let capturedUnmodifiedBeforeVideo: unknown;
-	const upstreamRawObserver: ExtensionFactory = (pi) => {
-		pi.on("before_provider_request", (event) => {
-			capturedUnmodifiedBeforeVideo = event.payload;
-		});
-	};
-	const downstreamCompactObserver: ExtensionFactory = (pi) => {
-		pi.on("before_provider_request", (event) => {
-			capturedDownstream = event.payload;
-		});
-	};
+type Harness = Awaited<ReturnType<typeof createVideoSession>>;
 
-	// Double-load (`twice: true`): Pi keeps the first read_video, and the second copy must stay inert.
-	const h1 = await createVideoSession(t, {
+const SNIPPET = "- read_video:";
+const GUIDELINE = "Use read_video for local video files";
+
+const text = (value: unknown) => JSON.stringify(value);
+
+function ask(path: string, prompt: string, id = "call_1") {
+	return {
+		kind: "tool" as const,
+		id,
+		name: "read_video",
+		args: { path, prompt },
+	};
+}
+
+/** The request that carried the tool result back to the session model. */
+function lastToolOutput(h: Harness): string {
+	return text(h.wireRequests.at(-1)?.body);
+}
+
+// @lat: [[proper-video/tests#Wire requests]]
+test("read_video sends the video and the question to a video model in a side request and returns its answer", async (t) => {
+	const sessionJsonl = join(tmpdir(), `proper-video-${process.pid}.jsonl`);
+	t.after(() => rm(sessionJsonl, { force: true }));
+	// The session runs on Claude, which cannot watch video; the config pins Gemini.
+	const h = await createVideoSession(t, {
+		model: { provider: "cliproxyapi", id: "claude-opus-5-6" },
+		config: { model: "google-ai-ultra/gemini-4-carbon" },
 		sessionFile: sessionJsonl,
-		twice: true,
-		before: [upstreamRawObserver],
-		after: [downstreamCompactObserver],
 	});
+	const clip = makeSyntheticMp4({ durationSeconds: 4 });
+	const clipBase64 = clip.toString("base64");
+	await writeFile(join(h.dir, "clip.mp4"), clip);
 
-	const clipBytes = makeSyntheticMp4({ durationSeconds: 4, mdatBytes: 96 });
-	const clipBase64 = clipBytes.toString("base64");
-	const webmBytes = makeEbmlContainer("webm");
-	const webmBase64 = webmBytes.toString("base64");
-	await writeFile(join(h1.dir, "demo.mp4"), clipBytes);
-	await writeFile(join(h1.dir, "webmclip.webm"), webmBytes);
-	await writeFile(join(h1.dir, "helper.ts"), "export const answer = 42;\n");
-
-	// Turn 1: blocked `read` on demo.MP4, allowed `read` on helper.ts, `read_video` on MP4 & WebM, plus mid-run steering!
-	h1.enqueue(
-		{
-			kind: "tool",
-			id: "call_bad_read",
-			name: "read",
-			args: { path: "demo.MP4" },
-		},
-		{
-			kind: "tool",
-			id: "call_ts_read",
-			name: "read",
-			args: { path: "helper.ts" },
-		},
-		{
-			kind: "tool",
-			id: "call_rv_1",
-			name: "read_video",
-			args: { path: "demo.mp4" },
-			beforeRespond: async () => {
-				// Queue a mid-run steering prompt while the run is active: video must stay attached!
-				await h1.session.steer("Focus on the end of the clip");
-			},
-		},
-		{
-			kind: "tool",
-			id: "call_rv_webm",
-			name: "read_video",
-			args: { path: "webmclip.webm" },
-		},
-		{ kind: "text", text: "Saw both clips after steering" },
+	h.enqueue(
+		ask("@clip.mp4", "What colour is the car?"),
+		{ kind: "text", text: "The car is red." },
+		{ kind: "text", text: "It is red." },
 	);
-	await h1.session.prompt("Check demo.mp4, webmclip.webm, and helper.ts");
-
-	assert.equal(h1.wireRequests.length, 5);
-
-	const req2Steps = h1.wireRequests[1]?.body.input as Array<
-		Record<string, unknown>
-	>;
-	const blockedStep = req2Steps.find((s) => s.call_id === "call_bad_read");
-	assert.equal(blockedStep?.is_error, true);
-	assert.match(String(blockedStep?.result), /Call read_video instead/u);
-
-	const req3Steps = h1.wireRequests[2]?.body.input as Array<
-		Record<string, unknown>
-	>;
-	const tsStep = req3Steps.find((s) => s.call_id === "call_ts_read");
-	assert.notEqual(tsStep?.is_error, true);
-	assert.match(String(tsStep?.result), /answer = 42/u);
-
-	// Request 5 (after steering AND both MP4 + WebM staged) must carry BOTH native video blocks!
-	const req5Steps = h1.wireRequests[4]?.body.input as Array<
-		Record<string, unknown>
-	>;
-	const mp4Step = req5Steps.find((s) => s.call_id === "call_rv_1");
-	const webmStep = req5Steps.find((s) => s.call_id === "call_rv_webm");
-	assert.ok(Array.isArray(mp4Step?.result));
-	assert.ok(Array.isArray(webmStep?.result));
+	await h.session.prompt("What colour is the car in clip.mp4?");
 	assert.deepEqual(
-		(mp4Step.result as Array<Record<string, unknown>>).find(
-			(p) => p.type === "video",
-		),
-		{ type: "video", mime_type: "video/mp4", data: clipBase64 },
+		h.wireRequests.map((request) => request.provider),
+		["cliproxyapi", "google-ai-ultra", "cliproxyapi"],
 	);
+
+	// The session model is told about the tool although it cannot watch video itself.
+	assert.ok(text(h.wireRequests[0]?.body).includes(SNIPPET));
+	assert.ok(text(h.wireRequests[0]?.body).includes(GUIDELINE));
+
+	// The side request holds one user turn: the question and the video.
+	const side = h.wireRequests[1]?.body as {
+		model: string;
+		input: Array<{ type: string; content: unknown[] }>;
+	};
+	assert.equal(side.model, "gemini-4-carbon");
+	assert.equal(side.input.length, 1);
+	assert.deepEqual(side.input[0], {
+		type: "user_input",
+		content: [
+			{ type: "text", text: "What colour is the car?" },
+			{ type: "video", mime_type: "video/mp4", data: clipBase64 },
+		],
+	});
+	assert.match(text(side), /answer one question about the attached video/u);
+
+	// The answer comes back as text; the video never enters the session.
+	const output = lastToolOutput(h);
+	assert.ok(
+		output.includes(
+			`google-ai-ultra/gemini-4-carbon watched clip.mp4 (MP4, ${clip.length} B, ~0:04) and answered:`,
+		),
+	);
+	assert.ok(output.includes("The car is red."));
+	assert.ok(!text(h.wireRequests[0]?.body).includes(clipBase64));
+	assert.ok(!output.includes(clipBase64));
+	const persisted = await readFile(sessionJsonl, "utf8");
+	assert.ok(!persisted.includes(clipBase64));
+	assert.ok(persisted.includes("The car is red."));
+	// The side request's spend is recorded, since no session message carries it.
+	assert.match(persisted, /"kind":"video"/u);
+	assert.deepEqual(h.notices, []);
+
+	// Each call is its own request: a second question sends the video again, alone.
+	h.enqueue(
+		ask("clip.mp4", "Is it moving?", "call_2"),
+		{ kind: "text", text: "Yes, to the left." },
+		{ kind: "text", text: "It moves left." },
+	);
+	await h.session.prompt("Is the car moving?");
+	const second = h.wireRequests.at(-2)?.body as { input: unknown[] };
+	assert.equal(second.input.length, 1);
+	assert.ok(text(second).includes("Is it moving?"));
+	assert.ok(!text(second).includes("What colour is the car?"));
+});
+
+// @lat: [[proper-video/tests#Wire requests]]
+test("the Responses wire carries the video as input_video, and each wire keeps its own container rules", async (t) => {
+	const h = await createVideoSession(t, {
+		model: { provider: "cliproxyapi", id: "claude-opus-5-6" },
+		config: { model: "cliproxyapi/glm-5.3-flash", maxFileBytes: 4096 },
+	});
+	const mov = Buffer.concat([
+		makeFtyp("qt  ", ["qt  "]),
+		makeBox("moov", makeMvhdV0(1000, 3000)),
+		makeBox("mdat", Buffer.alloc(16, 1)),
+	]);
+	await writeFile(join(h.dir, "clip.mov"), mov);
+	await writeFile(join(h.dir, "clip.mkv"), makeEbmlContainer("matroska"));
+	await writeFile(
+		join(h.dir, "big.mp4"),
+		makeSyntheticMp4({ mdatBytes: 8192 }),
+	);
+
+	h.enqueue(
+		ask("clip.mov", "What happens?"),
+		{ kind: "text", text: "A door opens." },
+		ask("clip.mkv", "And here?", "call_2"),
+		{ kind: "text", text: "A door closes." },
+		ask("big.mp4", "And here?", "call_3"),
+		{ kind: "text", text: "done" },
+	);
+	await h.session.prompt("Describe the clips");
+	const sides = h.wireRequests.filter(
+		(request) => request.body.model === "glm-5.3-flash",
+	);
+	assert.equal(sides.length, 2);
+	const user = (
+		(sides[0]?.body.input ?? []) as Array<Record<string, unknown>>
+	).at(-1);
+	assert.deepEqual(user, {
+		role: "user",
+		content: [
+			{ type: "input_text", text: "What happens?" },
+			{
+				type: "input_video",
+				video_url: `data:video/quicktime;base64,${mov.toString("base64")}`,
+			},
+		],
+	});
+	assert.ok(text(sides[1]?.body).includes("data:video/x-matroska;base64,"));
+	// Over the configured per-file cap: refused before any request.
+	assert.match(lastToolOutput(h), /exceeding the per-file limit of 4\.0 KiB/u);
+
+	// The Interactions wire has no MKV type, so that file is refused there.
+	const google = await createVideoSession(t, {
+		config: { model: "google-ai-ultra/gemini-4-carbon" },
+	});
+	await writeFile(join(google.dir, "clip.mkv"), makeEbmlContainer("matroska"));
+	google.enqueue(ask("clip.mkv", "What happens?"), {
+		kind: "text",
+		text: "done",
+	});
+	await google.session.prompt("Describe clip.mkv");
+	assert.equal(google.wireRequests.length, 2);
+	assert.match(
+		lastToolOutput(google),
+		/not supported on the google-interactions wire route/u,
+	);
+});
+
+// @lat: [[proper-video/tests#Video model]]
+test("without a configured model the session's own model watches when it can, and a bad choice is explained", async (t) => {
+	// Gemini on the Interactions wire is the session model: it is asked in a side request.
+	const own = await createVideoSession(t);
+	await writeFile(join(own.dir, "clip.mp4"), makeSyntheticMp4());
+	own.enqueue(
+		ask("clip.mp4", "What is shown?"),
+		{ kind: "text", text: "A cat." },
+		{ kind: "text", text: "A cat." },
+	);
+	await own.session.prompt("What is in clip.mp4?");
 	assert.deepEqual(
-		(webmStep.result as Array<Record<string, unknown>>).find(
-			(p) => p.type === "video",
-		),
-		{ type: "video", mime_type: "video/webm", data: webmBase64 },
-	);
-	assert.ok(JSON.stringify(capturedDownstream).includes(clipBase64));
-
-	// Idle cache warming is suppressed right after a video-bearing run settles
-	const warmAfterVideo =
-		await h1.session.extensionRunner.emitCacheWarmingDecision({
-			type: "cache_warming_decision",
-			warmCost: 0.01,
-			missCost: 0.1,
-			continuationProbability: 0.8,
-			action: "warm",
-		});
-	assert.equal(warmAfterVideo, "stop");
-
-	// Directly verify `agent_settled` already cleared the store BEFORE any new user prompt runs!
-	const replayRightAfterSettle =
-		await h1.session.extensionRunner.emitBeforeProviderRequest(
-			capturedUnmodifiedBeforeVideo,
-		);
-	assert.ok(!JSON.stringify(replayRightAfterSettle).includes(clipBase64));
-
-	// After `session.reload()` the extension still works, and Turn 2 sends zero video bytes
-	await h1.session.reload();
-	h1.enqueue({ kind: "text", text: "Follow-up reply after reload" });
-	await h1.session.prompt("Summarize what we found");
-
-	const postReloadRaw = JSON.stringify(h1.wireRequests.at(-1)?.body);
-	assert.ok(!postReloadRaw.includes(clipBase64));
-	assert.ok(!postReloadRaw.includes(webmBase64));
-
-	const persistedJsonl = await readFile(sessionJsonl, "utf8");
-	assert.ok(!persistedJsonl.includes(clipBase64));
-	assert.ok(!persistedJsonl.includes(webmBase64));
-
-	// 2. Multi-clip token budgeting in one run: Clip A's tokens are reported in usage, so Clip B is NOT double-counted!
-	const hBudget = await createVideoSession(t);
-	// Gemini contextWindow in fixture is 100,000, reserve 16,384 -> ceiling 83,616.
-	// Clip A: 600s -> 45,000 est tokens. Provider reports 50,000 inputTokens (which includes Clip A!).
-	// Clip B: 300s -> 22,500 est tokens. Available = 100,000 - 16,384 - 50,000 - 0 = 33,616 >= 22,500 -> MUST SUCCEED!
-	await writeFile(
-		join(hBudget.dir, "clipA.mp4"),
-		makeSyntheticMp4({ durationSeconds: 600 }),
-	);
-	await writeFile(
-		join(hBudget.dir, "clipB.mp4"),
-		makeSyntheticMp4({ durationSeconds: 300 }),
-	);
-	hBudget.enqueue(
-		{
-			kind: "tool",
-			id: "call_clip_a",
-			name: "read_video",
-			args: { path: "clipA.mp4" },
-			inputTokens: 5_000,
-		},
-		{
-			kind: "tool",
-			id: "call_clip_b",
-			name: "read_video",
-			args: { path: "clipB.mp4" },
-			inputTokens: 50_000,
-		},
-		{ kind: "text", text: "Both clips fit within the 100k window" },
-	);
-	await hBudget.session.prompt("Watch clipA.mp4 then clipB.mp4");
-	const budgetFinalSteps = hBudget.wireRequests.at(-1)?.body.input as Array<
-		Record<string, unknown>
-	>;
-	const clipBStep = budgetFinalSteps.find((s) => s.call_id === "call_clip_b");
-	assert.notEqual(clipBStep?.is_error, true);
-	assert.ok(Array.isArray(clipBStep?.result));
-
-	// 3. Mid-run model switch (Gemini -> Claude after staging) skips injection with warning & unmatched direct tool call uses ctx.model
-	const midTurnSwitcher: ExtensionFactory = (pi) => {
-		pi.on("tool_result", async (ev) => {
-			if (ev.toolName === "read_video") {
-				await hSwitch2.session.setModel(
-					hSwitch2.getModel("cliproxyapi", "claude-opus-5-6"),
-				);
-			}
-		});
-	};
-	const hSwitch2 = await createVideoSession(t, { after: [midTurnSwitcher] });
-	await writeFile(join(hSwitch2.dir, "switch.mp4"), clipBytes);
-	hSwitch2.enqueue(
-		{
-			kind: "tool",
-			id: "call_mid_switch",
-			name: "read_video",
-			args: { path: "switch.mp4" },
-		},
-		{ kind: "text", text: "Claude got no video bytes" },
-	);
-	await hSwitch2.session.prompt("Read switch.mp4 then switch to Claude");
-	assert.equal(hSwitch2.wireRequests[1]?.provider, "cliproxyapi");
-	assert.ok(
-		!JSON.stringify(hSwitch2.wireRequests[1]?.body).includes(clipBase64),
-	);
-	assert.ok(
-		hSwitch2.notices.some((n) =>
-			n.message.includes("does not accept native video"),
-		),
-	);
-
-	// Now on Claude after an earlier Gemini assistant exists on the branch: a direct tool call with an unmatched ID
-	// must evaluate concrete `ctx.model` (Claude -> omitted), NOT inherit the earlier Gemini assistant!
-	const readVideoDef = hSwitch2.session.agent.state.tools.find(
-		(tool) => tool.name === "read_video",
-	);
-	assert.ok(readVideoDef);
-	const unmatchedDirect = await readVideoDef.execute(
-		"unmatched_direct_call_id",
-		{ path: "switch.mp4" },
-		undefined,
-		undefined,
-	);
-	assert.match(
-		JSON.stringify(unmatchedDirect.content),
-		/claude-opus-5-6 does not support native video input/u,
-	);
-
-	// 4. Virtual model (`api: "pi-virtual"`) routing: valid Gemini route succeeds; ambiguous shared ID across direct OpenAI fails closed!
-	const hVirtual = await createVideoSession(t, {
-		registerOpenAiDuplicateModel: "glm-5.3-flash",
-		config: {
-			rules: [{ models: ["cliproxyapi/glm-5.3-flash"], allow: true }],
-		},
-	});
-	await writeFile(join(hVirtual.dir, "virt.mp4"), clipBytes);
-	hVirtual.modelRuntime.registerVirtualModel({
-		provider: "router-test",
-		id: "auto",
-		name: "Test Virtual Router",
-		thinkingLevels: ["low"],
-		input: ["text", "image"],
-		contextWindow: 100_000,
-		maxTokens: 16_384,
-		route: async () => ({
-			model: hVirtual.getModel("google-ai-ultra", "gemini-4-carbon"),
-			thinkingLevel: "low",
-		}),
-	});
-	const virtualModel = hVirtual.modelRuntime.getModel("router-test", "auto");
-	assert.ok(virtualModel);
-	assert.equal(virtualModel.api, "pi-virtual");
-	await hVirtual.session.setModel(virtualModel);
-
-	// 4a. Virtual route to unique `gemini-4-carbon` injects native video!
-	hVirtual.enqueue(
-		{
-			kind: "tool",
-			id: "call_virt_gem",
-			name: "read_video",
-			args: { path: "virt.mp4" },
-		},
-		{ kind: "text", text: "Virtual Gemini received video" },
-	);
-	await hVirtual.session.prompt("Inspect virt.mp4 via virtual Gemini");
-	assert.ok(
-		JSON.stringify(hVirtual.wireRequests.at(-1)?.body).includes(clipBase64),
-	);
-
-	// 4b. Virtual route stages on CLIProxyAPI `glm-5.3-flash`, then continuation routes to direct OpenAI `glm-5.3-flash`
-	// sharing the same bare model ID -> MUST FAIL CLOSED with zero video bytes sent to OpenAI!
-	const hAmb = await createVideoSession(t, {
-		registerOpenAiDuplicateModel: "glm-5.3-flash",
-		config: {
-			rules: [{ models: ["cliproxyapi/glm-5.3-flash"], allow: true }],
-		},
-	});
-	await writeFile(join(hAmb.dir, "amb.mp4"), clipBytes);
-	let ambStep = 0;
-	hAmb.modelRuntime.registerVirtualModel({
-		provider: "router-amb",
-		id: "auto",
-		name: "Ambiguous Virtual Router",
-		thinkingLevels: ["off"],
-		input: ["text", "image"],
-		contextWindow: 200_000,
-		maxTokens: 16_384,
-		route: async () => {
-			ambStep++;
-			return {
-				model:
-					ambStep === 1
-						? hAmb.getModel("cliproxyapi", "glm-5.3-flash")
-						: hAmb.getModel("openai", "glm-5.3-flash"),
-				thinkingLevel: "off",
-			};
-		},
-	});
-	const ambVirtual = hAmb.modelRuntime.getModel("router-amb", "auto");
-	assert.ok(ambVirtual);
-	await hAmb.session.setModel(ambVirtual);
-	hAmb.enqueue(
-		{
-			kind: "tool",
-			id: "call_amb_1",
-			name: "read_video",
-			args: { path: "amb.mp4" },
-		},
-		{ kind: "text", text: "OpenAI continuation received no video" },
-	);
-	await hAmb.session.prompt("Attempt ambiguous continuation");
-	const openAiReq = hAmb.wireRequests.find((r) => r.provider === "openai");
-	assert.ok(openAiReq);
-	assert.ok(!JSON.stringify(openAiReq.body).includes(clipBase64));
-
-	// 5. CLIProxyAPI Responses: `tool_result` error revocation + `diagnostics`-only base64 redaction in disk JSONL
-	const vetoExtension: ExtensionFactory = (pi) => {
-		let vetoNext = false;
-		pi.on("before_agent_start", (ev) => {
-			if (ev.messageType === "user" && ev.prompt.includes("VETO_THIS")) {
-				vetoNext = true;
-			}
-		});
-		pi.on("tool_result", (ev) => {
-			if (vetoNext && ev.toolName === "read_video") {
-				vetoNext = false;
-				return { isError: true };
-			}
-			return;
-		});
-	};
-	const proxyJsonl = join(h1.dir, "proxy.jsonl");
-	const h2 = await createVideoSession(t, {
-		model: { provider: "cliproxyapi", id: "glm-5.3-flash" },
-		sessionFile: proxyJsonl,
-		after: [vetoExtension],
-	});
-	await writeFile(join(h2.dir, "ui.mp4"), clipBytes);
-
-	// 5a. Vetoed tool_result (`isError: true`) revokes staged clip so Responses sends NO `input_video`!
-	h2.enqueue(
-		{
-			kind: "tool",
-			id: "call_vetoed",
-			name: "read_video",
-			args: { path: "ui.mp4" },
-		},
-		{ kind: "text", text: "Vetoed clip was not uploaded" },
-	);
-	await h2.session.prompt("VETO_THIS ui.mp4");
-	assert.ok(!JSON.stringify(h2.wireRequests[1]?.body).includes(clipBase64));
-
-	// 5b. Normal CLIProxyAPI Responses injection + diagnostic-only & alphabetized HTTP 400 error redaction in JSONL
-	const diagEchoB64 = "R".repeat(300);
-	h2.enqueue(
-		{
-			kind: "tool",
-			id: "call_glm_vid",
-			name: "read_video",
-			args: { path: "ui.mp4" },
-		},
-		{
-			kind: "text",
-			text: "GLM inspected the video after WS fallback",
-			diagnosticError: `WS failed on data:video/mp4;base64,${diagEchoB64}`,
-		},
-	);
-	await h2.session.prompt("Inspect ui.mp4");
-	assert.ok(JSON.stringify(h2.wireRequests[3]?.body).includes(clipBase64));
-
-	const alphaEchoB64 = "M".repeat(300);
-	h2.enqueue({
-		kind: "http_error",
-		status: 400,
-		body: JSON.stringify({
-			error: {
-				message: JSON.stringify({
-					data: alphaEchoB64,
-					mime_type: "video/mp4",
-					type: "video",
-				}),
-			},
-		}),
-	});
-	await h2.session.prompt("Trigger alphabetized echo error");
-	const proxyDisk = await readFile(proxyJsonl, "utf8");
-	assert.ok(!proxyDisk.includes(clipBase64));
-	assert.ok(!proxyDisk.includes(diagEchoB64));
-	assert.ok(!proxyDisk.includes(alphaEchoB64));
-	assert.match(proxyDisk, /\[redacted by proper-video\]/u);
-
-	// 6. Tree navigation and a late `enabled: false` both stop injection for the rest of the run
-	for (const mode of ["tree", "disable"] as const) {
-		const hLate = await createVideoSession(t);
-		await writeFile(join(hLate.dir, "late.mp4"), clipBytes);
-		await writeFile(join(hLate.dir, "helper.ts"), "export const x = 1;\n");
-		hLate.enqueue(
-			{
-				kind: "tool",
-				id: "call_late_vid",
-				name: "read_video",
-				args: { path: "late.mp4" },
-			},
-			{
-				kind: "tool",
-				id: "call_late_read",
-				name: "read",
-				args: { path: "helper.ts" },
-				// Runs while request 2 (which carries the clip) is being answered.
-				beforeRespond: async () => {
-					if (mode === "tree") {
-						await hLate.session.extensionRunner.emit({
-							type: "session_tree",
-							newLeafId: null,
-							oldLeafId: null,
-						});
-					} else {
-						await writeFile(
-							hLate.configPath,
-							JSON.stringify({ enabled: false }),
-						);
-					}
-				},
-			},
-			{ kind: "text", text: "No clip on the last request" },
-		);
-		await hLate.session.prompt("Watch late.mp4 then read helper.ts");
-		assert.equal(hLate.wireRequests.length, 3, mode);
-		assert.ok(
-			JSON.stringify(hLate.wireRequests[1]?.body).includes(clipBase64),
-			mode,
-		);
-		assert.ok(
-			!JSON.stringify(hLate.wireRequests[2]?.body).includes(clipBase64),
-			mode,
-		);
-	}
-
-	// 7. Invalid `proper-video.json` STILL blocks plain `read` on `.mp4`, notifies once, and `images.blockImages` blocks staging
-	const hBroken = await createVideoSession(t, { config: "{broken" });
-	await writeFile(join(hBroken.dir, "raw.mp4"), clipBytes);
-	hBroken.enqueue(
-		{
-			kind: "tool",
-			id: "call_read_under_broken_cfg",
-			name: "read",
-			args: { path: "raw.mp4" },
-		},
-		{
-			kind: "tool",
-			id: "call_rv_under_broken_cfg",
-			name: "read_video",
-			args: { path: "raw.mp4" },
-		},
-		{ kind: "text", text: "Blocked safely despite invalid config" },
-	);
-	await hBroken.session.prompt(
-		"Try plain read and read_video with broken config",
-	);
-	const brokenSteps = hBroken.wireRequests[1]?.body.input as Array<
-		Record<string, unknown>
-	>;
-	const blockedUnderBroken = brokenSteps.find(
-		(s) => s.call_id === "call_read_under_broken_cfg",
-	);
-	assert.equal(blockedUnderBroken?.is_error, true);
-	assert.match(
-		String(blockedUnderBroken?.result),
-		/proper-video\.json is invalid/u,
+		own.wireRequests.map((request) => request.provider),
+		["google-ai-ultra", "google-ai-ultra", "google-ai-ultra"],
 	);
 	assert.equal(
-		hBroken.notices.filter((n) => n.message.includes("invalid JSON")).length,
+		((own.wireRequests[1]?.body.input ?? []) as unknown[]).length,
+		1,
+	);
+	assert.ok(lastToolOutput(own).includes("A cat."));
+
+	for (const [model, reason] of [
+		[
+			"nowhere/none",
+			/names the video model nowhere\/none, which Pi does not have/u,
+		],
+		[
+			"cliproxyapi/claude-opus-5-6",
+			/names the video model cliproxyapi\/claude-opus-5-6, which proper-video cannot show a video to/u,
+		],
+	] as const) {
+		const h = await createVideoSession(t, { config: { model } });
+		await writeFile(join(h.dir, "clip.mp4"), makeSyntheticMp4());
+		h.enqueue(ask("clip.mp4", "What is shown?"), { kind: "text", text: "x" });
+		await h.session.prompt("What is in clip.mp4?");
+		assert.equal(h.wireRequests.length, 2);
+		assert.match(lastToolOutput(h), reason);
+		// A tool that can only refuse is not advertised.
+		assert.ok(!text(h.wireRequests[0]?.body).includes(SNIPPET));
+		assert.ok(!text(h.wireRequests[1]?.body).includes(GUIDELINE));
+	}
+});
+
+// @lat: [[proper-video/tests#Guards]]
+test("failures are reported without video bytes, and read, disabled, invalid and blocked states each say what applies", async (t) => {
+	const clip = makeSyntheticMp4({ durationSeconds: 4 });
+	const clipBase64 = clip.toString("base64");
+
+	// 1. A provider error that echoes the payload is redacted before it reaches the session.
+	const h = await createVideoSession(t);
+	await writeFile(join(h.dir, "clip.mp4"), clip);
+	await writeFile(join(h.dir, "notes.ts"), "export const a = 1;\n");
+	h.enqueue(
+		ask("clip.mp4", "What is shown?"),
+		{
+			kind: "http_error",
+			status: 400,
+			body: JSON.stringify({
+				error: {
+					message: `bad part data:video/mp4;base64,${clipBase64} rejected`,
+				},
+			}),
+		},
+		{ kind: "tool", id: "call_r", name: "read", args: { path: "clip.MP4" } },
+		{ kind: "tool", id: "call_ts", name: "read", args: { path: "notes.ts" } },
+		ask("absent.mp4", "What is shown?", "call_missing"),
+		{ kind: "text", text: "done" },
+	);
+	await h.session.prompt("What is in clip.mp4?");
+	const afterError = text(h.wireRequests[2]?.body);
+	assert.match(afterError, /google-ai-ultra\/gemini-4-carbon did not answer/u);
+	assert.ok(!afterError.includes(clipBase64));
+	// 2. Plain read on a video is sent to read_video; TypeScript files are left alone.
+	assert.match(
+		text(h.wireRequests[3]?.body),
+		/cannot be read as text with read\. Call read_video with a prompt instead/u,
+	);
+	assert.ok(text(h.wireRequests[4]?.body).includes("export const a = 1;"));
+	assert.match(lastToolOutput(h), /Video file not found/u);
+
+	// 3. Disabled: the tool says so, the prompt drops its lines, and read is not guarded.
+	const off = await createVideoSession(t, { config: { enabled: false } });
+	await writeFile(join(off.dir, "clip.mp4"), clip);
+	off.enqueue(ask("clip.mp4", "What is shown?"), { kind: "text", text: "x" });
+	await off.session.prompt("What is in clip.mp4?");
+	assert.equal(off.wireRequests.length, 2);
+	assert.ok(!text(off.wireRequests[0]?.body).includes(SNIPPET));
+	assert.match(
+		lastToolOutput(off),
+		/Video not read: proper-video is disabled/u,
+	);
+
+	// 4. Invalid configuration: one notice, a refusal, and read stays guarded.
+	const broken = await createVideoSession(t, { config: "{ nope" });
+	await writeFile(join(broken.dir, "clip.mp4"), clip);
+	broken.enqueue(
+		ask("clip.mp4", "What is shown?"),
+		{ kind: "tool", id: "call_r", name: "read", args: { path: "clip.mp4" } },
+		{ kind: "text", text: "x" },
+	);
+	await broken.session.prompt("What is in clip.mp4?");
+	assert.match(
+		text(broken.wireRequests[1]?.body),
+		/Video not read: proper-video\.json is invalid/u,
+	);
+	assert.match(lastToolOutput(broken), /Proper-video\.json is invalid\./u);
+	assert.equal(
+		broken.notices.filter((n) => n.message.includes("invalid JSON")).length,
 		1,
 	);
 
-	const hBlocked = await createVideoSession(t, {
+	// 5. Blocked media: nothing is sent to any video model.
+	const blocked = await createVideoSession(t, {
 		settings: { images: { autoResize: true, blockImages: true } },
 	});
-	await writeFile(join(hBlocked.dir, "blocked.mp4"), clipBytes);
-	hBlocked.enqueue(
-		{
-			kind: "tool",
-			id: "call_blocked_vid",
-			name: "read_video",
-			args: { path: "blocked.mp4" },
-		},
-		{ kind: "text", text: "Blocked by settings" },
+	await writeFile(join(blocked.dir, "clip.mp4"), clip);
+	blocked.enqueue(
+		ask("clip.mp4", "What is shown?"),
+		{ kind: "tool", id: "call_r", name: "read", args: { path: "clip.mp4" } },
+		{ kind: "text", text: "x" },
 	);
-	await hBlocked.session.prompt("Try reading blocked.mp4");
-	assert.ok(
-		!JSON.stringify(hBlocked.wireRequests[1]?.body).includes(clipBase64),
-	);
-	assert.match(
-		JSON.stringify(hBlocked.wireRequests[1]?.body),
-		/images\.blockImages/u,
-	);
-
-	// 8. Request-time route resolution fails closed on its own, without relying on call-id binding
-	const proxyGlm = {
-		provider: "cliproxyapi",
-		api: "cliproxyapi-codex-responses",
-		id: "glm-5.3-flash",
-		contextWindow: 1_000_000,
-	};
-	const directGlm = {
-		provider: "openai",
-		api: "openai-responses",
-		id: "glm-5.3-flash",
-		contextWindow: 200_000,
-	};
-	const virtual = { provider: "router", api: "pi-virtual", id: "auto" };
-	const responsesPayload = {
-		model: "glm-5.3-flash",
-		store: false,
-		input: [{ role: "user", content: [{ type: "input_text", text: "hi" }] }],
-	};
-	const ctxWith = (model: object, registry: object[]) =>
-		({ model, modelRegistry: { getAll: () => registry } }) as never;
-
-	// Virtual selection, one physical owner of the id: resolves to it.
-	assert.deepEqual(
-		resolvePayloadModel(
-			ctxWith(virtual, [virtual, proxyGlm]),
-			responsesPayload,
-			DEFAULT_CONFIG,
-		),
-		proxyGlm,
-	);
-	// Same id also lives on direct OpenAI Responses: ambiguous, so nothing is authorized.
-	assert.equal(
-		resolvePayloadModel(
-			ctxWith(virtual, [proxyGlm, directGlm]),
-			responsesPayload,
-			DEFAULT_CONFIG,
-		),
-		undefined,
-	);
-	// Even a wildcard allow rule cannot make the ambiguous case pass.
-	assert.equal(
-		resolvePayloadModel(
-			ctxWith(virtual, [proxyGlm, directGlm]),
-			responsesPayload,
-			parseConfig({ rules: [{ models: ["*"], allow: true }] }),
-		),
-		undefined,
-	);
-	// Concrete selection that is not the model of this request: never fall back to history.
-	assert.equal(
-		resolvePayloadModel(
-			ctxWith({ ...proxyGlm, id: "claude-opus-5-6" }, [proxyGlm]),
-			responsesPayload,
-			DEFAULT_CONFIG,
-		),
-		undefined,
-	);
-
-	// Same model id on google-interactions, agy-bridge, and cliproxyapi-codex-responses:
-	// Responses payload resolves to cliproxyapi (not google-interactions, and not poisoned by agy-bridge).
-	const googleGemini = {
-		provider: "google-ai-ultra",
-		api: "google-interactions",
-		id: "gemini-4-carbon",
-		contextWindow: 1_000_000,
-	};
-	const bridgeGemini = {
-		provider: "antigravity",
-		api: "agy-bridge",
-		id: "gemini-4-carbon",
-		contextWindow: 1_000_000,
-	};
-	const proxyGemini = {
-		provider: "cliproxyapi",
-		api: "cliproxyapi-codex-responses",
-		id: "gemini-4-carbon",
-		contextWindow: 1_000_000,
-	};
-	const proxyGeminiCfg = parseConfig({
-		rules: [{ models: ["cliproxyapi/gemini-*"], allow: true }],
-	});
-	const geminiResponsesPayload = {
-		model: "gemini-4-carbon",
-		store: false,
-		input: [{ role: "user", content: [{ type: "input_text", text: "hi" }] }],
-	};
-	const geminiInteractionsPayload = {
-		model: "gemini-4-carbon",
-		store: false,
-		input: [{ type: "user_input", content: [{ type: "text", text: "hi" }] }],
-	};
-	assert.deepEqual(
-		resolvePayloadModel(
-			ctxWith(virtual, [googleGemini, bridgeGemini, proxyGemini]),
-			geminiResponsesPayload,
-			proxyGeminiCfg,
-		),
-		proxyGemini,
-	);
-	assert.deepEqual(
-		resolvePayloadModel(
-			ctxWith(virtual, [googleGemini, bridgeGemini, proxyGemini]),
-			geminiInteractionsPayload,
-			proxyGeminiCfg,
-		),
-		googleGemini,
-	);
-	// A Responses payload never resolves to a google-interactions-only candidate.
-	assert.equal(
-		resolvePayloadModel(
-			ctxWith(virtual, [googleGemini, bridgeGemini]),
-			geminiResponsesPayload,
-			proxyGeminiCfg,
-		),
-		undefined,
-	);
+	await blocked.session.prompt("What is in clip.mp4?");
+	assert.equal(blocked.wireRequests.length, 3);
+	assert.ok(!text(blocked.wireRequests[0]?.body).includes(SNIPPET));
+	assert.match(text(blocked.wireRequests[1]?.body), /images\.blockImages/u);
+	assert.match(lastToolOutput(blocked), /images\.blockImages/u);
+	assert.ok(!text(blocked.wireRequests).includes(clipBase64));
 });

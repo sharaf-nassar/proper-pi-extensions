@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import {
+	inspectVideoFile,
 	isVideoPath,
 	loadVideoFile,
 	mimeTypeForWire,
@@ -115,7 +116,6 @@ test("container sniffer distinguishes MP4, MOV, WebM, and MKV while rejecting in
 			cwd: dir,
 			wire: "google-interactions",
 			maxFileBytes: 1024 * 1024,
-			remainingRunBytes: 1024 * 1024,
 		});
 		assert.equal(loaded.container, "mov");
 		assert.equal(loaded.mimeType, "video/mov");
@@ -136,7 +136,6 @@ test("container sniffer distinguishes MP4, MOV, WebM, and MKV while rejecting in
 				cwd: dir,
 				wire: "google-interactions",
 				maxFileBytes: 1024 * 1024,
-				remainingRunBytes: 1024 * 1024,
 			}),
 			/missing a valid moov atom/u,
 		);
@@ -149,7 +148,6 @@ test("container sniffer distinguishes MP4, MOV, WebM, and MKV while rejecting in
 				cwd: dir,
 				wire: "google-interactions",
 				maxFileBytes: 1024 * 1024,
-				remainingRunBytes: 1024 * 1024,
 			}),
 			/missing a valid moov atom/u,
 		);
@@ -162,7 +160,6 @@ test("container sniffer distinguishes MP4, MOV, WebM, and MKV while rejecting in
 				cwd: dir,
 				wire: "google-interactions",
 				maxFileBytes: 1024 * 1024,
-				remainingRunBytes: 1024 * 1024,
 			}),
 			/not supported on the google-interactions wire route/u,
 		);
@@ -171,7 +168,6 @@ test("container sniffer distinguishes MP4, MOV, WebM, and MKV while rejecting in
 			cwd: dir,
 			wire: "cliproxyapi-responses",
 			maxFileBytes: 1024 * 1024,
-			remainingRunBytes: 1024 * 1024,
 		});
 		assert.equal(mkvOnProxy.mimeType, "video/x-matroska");
 	} finally {
@@ -179,8 +175,8 @@ test("container sniffer distinguishes MP4, MOV, WebM, and MKV while rejecting in
 	}
 });
 
-// @lat: [[proper-video/tests#ISO duration and budgets]]
-test("ISO duration parser, path guards, and pre-flight budgets handle edge cases safely", async () => {
+// @lat: [[proper-video/tests#ISO duration and file guards]]
+test("ISO duration parser, header inspection, path guards, and the per-file cap handle edge cases safely", async () => {
 	assert.equal(isVideoPath("recordings/Demo.MP4"), true);
 	assert.equal(isVideoPath("@recordings/clip.webm"), true);
 	assert.equal(
@@ -244,46 +240,24 @@ test("ISO duration parser, path guards, and pre-flight budgets handle edge cases
 			await h3.close();
 		}
 
-		// 3. Token pre-flight budget rejects when clip exceeds remaining room before compaction
 		const longClipPath = join(dir, "long.mp4");
 		await writeFile(
 			longClipPath,
 			makeSyntheticMp4({ durationSeconds: 600, moovAfterMdat: true }),
 		);
+
+		// 3. A header-only inspection reports the same facts without reading the payload
+		const inspected = await inspectVideoFile(longClipPath, dir);
+		assert.equal(inspected.resolvedPath, longClipPath);
+		assert.equal(inspected.container, "mp4");
+		assert.equal(inspected.durationSeconds, 600);
+		assert.ok(!("data" in inspected));
 		await assert.rejects(
-			loadVideoFile({
-				rawPath: longClipPath,
-				cwd: dir,
-				wire: "google-interactions",
-				maxFileBytes: 10 * 1024 * 1024,
-				remainingRunBytes: 10 * 1024 * 1024,
-				contextBudget: {
-					contextWindow: 100_000,
-					usedTokens: 60_000,
-					pendingTokens: 10_000,
-					reserveTokens: 16_384,
-				},
-			}),
-			/exceeds the remaining context budget/u,
+			inspectVideoFile(join(dir, "absent.mp4"), dir),
+			/Video file not found/u,
 		);
 
-		// Post-compaction `usedTokens: null` treats token estimate as advisory and loads normally.
-		const advisoryLoaded = await loadVideoFile({
-			rawPath: longClipPath,
-			cwd: dir,
-			wire: "google-interactions",
-			maxFileBytes: 10 * 1024 * 1024,
-			remainingRunBytes: 10 * 1024 * 1024,
-			contextBudget: {
-				contextWindow: 100_000,
-				usedTokens: null,
-				pendingTokens: 0,
-			},
-		});
-		assert.equal(advisoryLoaded.durationSeconds, 600);
-		assert.equal(advisoryLoaded.estimatedTokens, 45_000);
-
-		// 4. Rejects directory, empty file, per-file cap, and per-run cap
+		// 4. Rejects directory, empty file, and per-file cap
 		const subDir = join(dir, "folder.mp4");
 		await mkdir(subDir);
 		await assert.rejects(
@@ -292,7 +266,6 @@ test("ISO duration parser, path guards, and pre-flight budgets handle edge cases
 				cwd: dir,
 				wire: "google-interactions",
 				maxFileBytes: 1024 * 1024,
-				remainingRunBytes: 1024 * 1024,
 			}),
 			VideoReadError,
 		);
@@ -305,7 +278,6 @@ test("ISO duration parser, path guards, and pre-flight budgets handle edge cases
 				cwd: dir,
 				wire: "google-interactions",
 				maxFileBytes: 1024 * 1024,
-				remainingRunBytes: 1024 * 1024,
 			}),
 			/empty/u,
 		);
@@ -316,20 +288,8 @@ test("ISO duration parser, path guards, and pre-flight budgets handle edge cases
 				cwd: dir,
 				wire: "google-interactions",
 				maxFileBytes: 32,
-				remainingRunBytes: 1024 * 1024,
 			}),
 			/per-file limit/u,
-		);
-
-		await assert.rejects(
-			loadVideoFile({
-				rawPath: longClipPath,
-				cwd: dir,
-				wire: "google-interactions",
-				maxFileBytes: 1024 * 1024,
-				remainingRunBytes: 32,
-			}),
-			/remaining per-run video budget/u,
 		);
 
 		// 5. macOS narrow no-break space before AM/PM, `@` prefix, and platform-native home expansion
@@ -340,7 +300,6 @@ test("ISO duration parser, path guards, and pre-flight budgets handle edge cases
 			cwd: dir,
 			wire: "google-interactions",
 			maxFileBytes: 1024 * 1024,
-			remainingRunBytes: 1024 * 1024,
 		});
 		assert.equal(macLoaded.resolvedPath, macClip);
 

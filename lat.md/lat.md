@@ -13,7 +13,7 @@ Current packages:
 - [proper-llm-router](../proper-llm-router/) — npm package `proper-llm-router`, routing each session's first task to an appropriate model.
 - [proper-base](../proper-base/): npm package `proper-base`, providing baseline history, prompt editing, skill context management, cancellation, fullscreen navigation, image previews, and footer layout.
 - [proper-pacify](../proper-pacify/) — npm package `proper-pacify`, rewriting prompt tone while preserving content and logging both forms.
-- [proper-video](../proper-video/): npm package `proper-video`, enabling ephemeral native inline video input via `read_video` for supported Gemini Interactions and CLIProxyAPI routes, and pointing agent-bridge models at their own file tool.
+- [proper-video](../proper-video/): npm package `proper-video`, whose `read_video` tool sends a local video and a question to a video-capable model and returns the answer as text, from any session model.
 - [proper-compact](../proper-compact/): npm package `proper-compact`, providing structured compaction and bounded transcript recall.
 - [proper-model-prompts](../proper-model-prompts/): npm package `proper-model-prompts`, adding configured system prompt text and built-in Claude and GPT prompts for matching models and run modes in sessions and subagent children.
 - [proper-flow](../proper-flow/) — npm package `proper-flow`, containing triage, bug investigation, specification, and implementation workflow prompts plus the Beads formulas and implementation rail they drive.

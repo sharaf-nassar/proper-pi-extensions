@@ -1,21 +1,20 @@
 # proper-video
 
-[Pi](https://pi.dev) restricts model input to text and images. Video-capable
-models cannot inspect local screen recordings or repro clips out of the box,
-and calling `read` on a video dumps binary text into the conversation.
+[Pi](https://pi.dev) restricts model input to text and images, so a session
+cannot look at a screen recording or a repro clip, and calling `read` on a
+video dumps binary text into the conversation.
 
-proper-video adds a `read_video` tool, blocks plain `read` on video files, and
-attaches local video bytes directly to outgoing requests on supported routes.
-Video bytes stay in memory only for the active run, are never written to
-session JSONL files, and clear once the run settles so later turns do not
-re-upload or re-bill the clip.
+proper-video adds a `read_video` tool that works the way an image generator
+does, in reverse: the session model gives it a video file and a question, a
+video-capable model watches the file, and the answer comes back as text. It
+works whatever model the session runs on, because the session model never
+receives the video.
 
-For models served through an agent bridge that runs its own tools, such as
-Gemini via `pi-antigravity-bridge`, proper-video sends no bytes and points the
-model at that agent's native file tool instead.
+```text
+read_video({ path: "recordings/bug.mp4", prompt: "When does the modal start to flicker, and what is on screen just before?" })
+```
 
-Zero runtime dependencies and no external binaries (no FFmpeg or skill
-required).
+Zero runtime dependencies and no media tools (no FFmpeg or skill required).
 
 Requires Pi **1.9.0+** and Node **22.19+**. Tested with Pi **1.12.0**.
 
@@ -41,83 +40,64 @@ Then reload Pi:
 
 Pi supplies the peer packages; `npm install` is needed only for development.
 
-**Load order with `proper-compact`:** load `proper-video` before
-`proper-compact`. On a turn carrying a video, `proper-compact` detects the
-injected payload before replaying a cached request and falls back to its
-transcript summarizer; on the next turn the video is gone and cached replay
-resumes normally.
-
 ## Usage
 
-Ask about a local video inside an interactive session:
+Ask about a local video inside a session:
 
 ```text
-Inspect why the modal flickers in recordings/bug.mp4
+Why does the modal flicker in recordings/bug.mp4?
 ```
+
+The session model calls `read_video` with the path and a prompt of its own
+wording. Every call is answered on its own, with no memory of earlier calls,
+so follow-up questions send the video again with a new prompt.
 
 Do not pass `pi @clip.mp4` on the startup command line: Pi's CLI expands
 startup `@file` arguments as UTF-8 text before extensions run.
 
-What happens depends on the active model:
+## Which model watches
 
-- **Supported wire routes** get `read_video` in the prompt and receive the
-  video inline for the active run.
-- **Supported agent bridges** are told in the prompt, `read` guard, and
-  `read_video` to open the clip directly with the agent's own file tool.
-- **All other models** get no video instructions in the prompt; plain `read` on
-  a video is still blocked so binary data does not pollute context.
+1. The model named by `model` in the configuration, if set.
+2. Otherwise the session's own model, when it can watch video.
+3. Otherwise the first video-capable model Pi has, preferring agent bridges.
 
-A virtual selection such as `llm-router/auto` keeps the generic `read_video`
-instructions until routed (unless disabled or media is blocked).
+Set `model` to pin one, for example `"antigravity/gemini-4-neon"`.
 
-## Supported models
+## Supported video models
 
-| Provider / API | Built-in enabled models | Containers |
-| --- | --- | --- |
-| `google-interactions` (for example `google-ai-ultra`) | `gemini-*` | MP4, MOV, WebM |
-| `cliproxyapi-codex-responses` (`cliproxyapi`) | `cliproxyapi/glm-5.3-flash*` | MP4, MOV, WebM, MKV |
+| Provider / API | Built-in enabled models | How the video gets there | Containers | File size |
+| --- | --- | --- | --- | --- |
+| `agy-bridge` (`antigravity/*` from `@estebanforge/pi-antigravity-bridge`) | `gemini-*` | A separate Pi worker runs the model, which opens the file with agy's `read_file` | MP4, MOV, WebM, MKV | up to 48 MiB |
+| `google-interactions` (for example `google-ai-ultra`) | `gemini-*` | Sent inline with the question in one request | MP4, MOV, WebM | `maxFileBytes` (default 25 MiB) |
+| `cliproxyapi-codex-responses` (`cliproxyapi`) | `cliproxyapi/glm-5.3-flash*` | Sent inline with the question in one request | MP4, MOV, WebM, MKV | `maxFileBytes` (default 25 MiB) |
+
+A model on an agent bridge chooses its own time windows, frame rate (up to 24
+FPS), resolution, and audio or transcript layers, and can read the file several
+times to answer one question. That suits long recordings and questions about
+fast motion. A model on an inline route receives the whole file once.
 
 Direct OpenAI Responses (`openai-responses`), ChatGPT Codex
 (`openai-codex-responses`), Anthropic (`anthropic-messages`), and OpenAI Chat
 Completions (`openai-completions`) do not accept these inline video shapes and
-stay denied even under wildcard configuration rules.
-
-### Agent bridges
-
-Some providers hand the whole turn to another agent that keeps its own
-conversation and tools. Pi never builds an HTTP request for them, so there is
-nothing to attach video bytes to. When that agent can open local video itself,
-proper-video points the model straight to that tool:
-
-| Provider / API | Built-in enabled models | Native tool guidance |
-| --- | --- | --- |
-| `agy-bridge` (`antigravity/*` from `@estebanforge/pi-antigravity-bridge`) | `gemini-*` | Native `read_file` with `VideoOptions` (FPS, time range, frames/audio) |
-
-Other models behind the same bridge (such as its Claude models, which do not
-accept video) receive no video guidance.
+stay denied even under wildcard configuration rules. Claude models behind the
+Antigravity bridge do not accept video either.
 
 ## Behavior
 
 - **Content validation.** Files are checked by container headers rather than
   extension. Image-only HEIF/AVIF, audio-only M4A, empty files, directories,
-  special files, and incomplete recordings fail fast before full reads. The
-  `read` guard blocks common video extensions case-insensitively and leaves
-  TypeScript files (`.ts`, `.mts`, `.cts`) untouched.
-- **Size and context budgets.** Defaults cap each clip at **25 MiB** and total
-  staged video per run at **40 MiB** (configurable up to **100 MiB**). For MP4
-  and MOV files, duration is read from the container to estimate token cost
-  (~75 tokens/s on Gemini Interactions, ~300 tokens/s on CLIProxyAPI GLM)
-  against remaining context room before compaction.
-- **Active-run lifetime.** Staged clips stay attached across mid-run steering
-  and automatic retries, then clear once the run settles, on new user prompts,
-  tree navigation, or session shutdown. Idle cache warming is suppressed after
-  a video request so the clip is not kept warm unnecessarily.
-- **No base64 in session history.** Only lightweight metadata (`path`,
-  `mimeType`, `bytes`, `durationSeconds`) is saved in tool results, and any
-  video data echoed back in provider error messages or diagnostics is redacted
-  before Pi writes to JSONL.
-- **Media blocking.** Honors `images.blockImages: true` across the system
-  prompt, `read` guard, `read_video`, and request injection.
+  special files, and incomplete recordings fail fast. The `read` guard blocks
+  common video extensions case-insensitively and leaves TypeScript files
+  (`.ts`, `.mts`, `.cts`) untouched.
+- **Nothing enters the session but text.** The video is sent in a side request
+  or opened by a worker. It is never added to the session's context, requests,
+  or JSONL, and video data echoed in a provider error is redacted.
+- **Usage is recorded.** The video model's token usage is added to the
+  session's totals under the kind `video`.
+- **Truthful prompt.** The tool is advertised only when it can answer: not when
+  it is disabled, when media is blocked, or when Pi has no video-capable model.
+- **Media blocking.** `images.blockImages: true` refuses `read_video` before
+  any file is opened.
 
 ## Configuration
 
@@ -129,8 +109,8 @@ call without `/reload`:
 {
   "enabled": true,
   "defaults": true,
+  "model": "antigravity/gemini-4-neon",
   "maxFileBytes": 26214400,
-  "maxRunBytes": 41943040,
   "rules": [
     { "models": ["cliproxyapi/gemini-*"], "allow": true },
     { "models": ["google-ai-ultra/gemini-3.5-flash-lite"], "allow": false }
@@ -138,21 +118,22 @@ call without `/reload`:
 }
 ```
 
-- `enabled` (boolean, default `true`): turns `read_video`, the `read` guard,
-  and payload injection on or off.
+- `enabled` (boolean, default `true`): turns `read_video` and the `read` guard
+  on or off.
 - `defaults` (boolean, default `true`): enables the built-in `gemini-*` (on
   `google-interactions` and `agy-bridge`) and `cliproxyapi/glm-5.3-flash*`
   rules before `rules`.
+- `model` (`"provider/model-id"`, default unset): the model that watches every
+  video. It must be one Pi has and one the rules allow.
 - `maxFileBytes` (integer, default `26214400`, ceiling `104857600`): maximum
-  raw file size per `read_video` call.
-- `maxRunBytes` (integer, default `41943040`, ceiling `104857600`): maximum
-  combined raw bytes staged during one agent run (`>= maxFileBytes`).
-- `rules` (array): ordered model overrides evaluated on supported wire APIs and
-  agent bridges. Patterns match `provider/id` or bare `id` case-insensitively
-  with `*` wildcards and `!` exclusions; the last matching rule wins.
+  file size on inline routes.
+- `rules` (array): ordered overrides for which models count as video-capable,
+  evaluated on the supported APIs only. Patterns match `provider/id` or bare
+  `id` case-insensitively with `*` wildcards and `!` exclusions; the last
+  matching rule wins.
 
-Invalid configuration fails closed (keeping the `read` guard active) and
-reports each distinct error once per session.
+Invalid configuration makes `read_video` refuse (the `read` guard stays
+active) and reports each distinct error once per session.
 
 ## Subagents
 
@@ -166,21 +147,16 @@ installed `proper-video` directory to
 
 - Startup CLI `@clip.mp4` arguments are read as text by Pi before extensions
   load; reference videos inside the session instead.
-- On agent bridges (`agy-bridge`), the remote agent enforces its own size,
-  format, and context limits; `maxFileBytes`, `maxRunBytes`, and token
-  estimates do not apply.
-- agy's `read_file` returns `omitted: unavailable` with no reason for a video
-  over about 45 MB, and keeps only the most recent video read visible to the
-  model. proper-video tells the model to read one window per turn and to trim
-  or transcode larger files first. These numbers were measured on
-  `gemini-4-neon` and can change with agy.
-- On agent bridges, `images.blockImages: true` withholds all video guidance but
-  cannot stop the external agent from opening a file with its own tool.
-- On `pi-antigravity-bridge`'s `stream-json` engine, a native video read can
-  display a blocked `read` card in Pi even though the agent saw the video.
-- If another extension replaces the whole system prompt before `proper-video`
-  runs, the prompt keeps whatever lines that extension rendered; `read_video`
-  and the `read` guard still respond accurately per model.
+- A question to an agent-bridge model starts a separate `pi` process with only
+  the bridge loaded. Expect roughly 10 seconds of overhead, and minutes for a
+  question that needs many reads of a long recording.
+- That worker is told not to run commands or change files, but agy has no
+  enforceable read-only mode, so this is an instruction and not a sandbox.
+- agy's `read_file` plays files up to 48 MiB and returns nothing useful above
+  that, so `read_video` refuses a larger file and says to cut or re-encode it.
+  This was measured on agy 1.6.5 and can change with agy.
+- Inline routes send the whole file at the provider's default sampling; there
+  is no time-window or frame-rate control there.
 
 ## Development
 

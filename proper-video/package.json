@@ -1,7 +1,7 @@
 {
   "name": "proper-video",
   "version": "0.1.0",
-  "description": "Ephemeral native video input for supported Gemini and CLIProxyAPI models in Pi",
+  "description": "Ask a video-capable model about a local video from any Pi session",
   "keywords": [
     "pi-package",
     "pi",

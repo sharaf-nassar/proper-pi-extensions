@@ -1,10 +1,21 @@
 # Changelog
 
-## [0.1.1]
+## [0.2.0]
 
-On models served by `@estebanforge/pi-antigravity-bridge`, the system prompt now warns about two things agy's `read_file` does without explanation: a video over about 45 MB comes back as `omitted: unavailable`, and only the most recent video read stays visible. The model is told to read one window per turn and to trim or transcode larger files first.
+`read_video` now answers questions about a video instead of attaching it to the session model. Give it a path and a prompt: a video-capable model watches the file and its answer comes back as text. This works from any session, including ones on models that cannot take video.
 
-Fixes the `read_video` line returning to the tool list on the second turn of a run for models that cannot use it.
+### Highlights
+
+- **Works on every session model** - The video goes to a separate video model, so Claude and GPT sessions can ask about a recording too.
+- **Gemini through the Antigravity bridge** - The question runs in a separate Pi worker where Gemini opens the file itself, picks its own time windows and frame rate, and reads as often as the question needs.
+- **Pick the video model** - Set `"model": "provider/model-id"` in `proper-video.json`. Unset, the session's own model is used when it can watch video, otherwise the first one Pi has that can.
+- **Nothing but text in the session** - The video no longer enters the session's context or requests, so it is not re-sent or re-billed on later turns. Its usage is added to the session totals.
+
+### Breaking changes
+
+- `read_video` requires a `prompt` argument.
+- `maxRunBytes` is removed from `proper-video.json`; delete the key if you set it.
+- Files over 48 MiB are refused for Antigravity models, which cannot open them.
 
 ## [0.1.0]
 

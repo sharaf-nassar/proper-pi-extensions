@@ -5,8 +5,6 @@ import type { TestContext } from "node:test";
 import { zstdDecompressSync } from "node:zlib";
 import {
 	type Api,
-	appendAssistantMessageDiagnostic,
-	createAssistantMessageDiagnostic,
 	createFauxCore,
 	fauxAssistantMessage,
 	fauxToolCall,
@@ -18,7 +16,6 @@ import {
 } from "@earendil-works/pi-ai";
 import { streamSimple as streamGoogleInteractions } from "@earendil-works/pi-ai/api/google-interactions";
 import { streamSimple as streamCodexResponses } from "@earendil-works/pi-ai/api/openai-codex-responses";
-import { streamSimple as streamOpenAIResponses } from "@earendil-works/pi-ai/api/openai-responses";
 import {
 	createAgentSession,
 	DefaultResourceLoader,
@@ -28,7 +25,7 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { CONFIG_FILE } from "../payload.ts";
-import properVideo from "../video.ts";
+import properVideo, { type WorkerRunner } from "../video.ts";
 
 type FixtureSettings = NonNullable<
 	Parameters<typeof SettingsManager.inMemory>[0]
@@ -123,21 +120,15 @@ export type MockTurnAction =
 			id?: string;
 			name: string;
 			args: Record<string, unknown>;
-			inputTokens?: number;
-			beforeRespond?: () => Promise<void> | void;
 	  }
 	| {
 			kind: "text";
 			text: string;
-			inputTokens?: number;
-			diagnosticError?: string;
-			beforeRespond?: () => Promise<void> | void;
 	  }
 	| {
 			kind: "http_error";
 			status: number;
 			body: string;
-			beforeRespond?: () => Promise<void> | void;
 	  };
 
 function buildInteractionsSse(
@@ -195,7 +186,7 @@ function buildInteractionsSse(
 			},
 		);
 	}
-	const inputTokens = action.inputTokens ?? 1200;
+	const inputTokens = 1200;
 	events.push({
 		event_type: "interaction.completed",
 		interaction: {
@@ -234,7 +225,7 @@ function buildResponsesSse(
 						{ type: "output_text", text: action.text, annotations: [] },
 					],
 				};
-	const inputTokens = action.inputTokens ?? 1500;
+	const inputTokens = 1500;
 	const events = [
 		{
 			type: "response.created",
@@ -296,11 +287,8 @@ export async function createVideoSession(
 		config?: unknown;
 		settings?: FixtureSettings;
 		model?: { provider: string; id: string };
-		before?: ExtensionFactory[];
-		after?: ExtensionFactory[];
-		twice?: boolean;
 		sessionFile?: string;
-		registerOpenAiDuplicateModel?: string;
+		worker?: WorkerRunner;
 	} = {},
 ) {
 	const dir = await mkdtemp(join(tmpdir(), "proper-video-session-"));
@@ -318,7 +306,6 @@ export async function createVideoSession(
 	const wireRequests: RecordedWireRequest[] = [];
 	const notices: Array<{ message: string; level?: string }> = [];
 	const actionQueue: MockTurnAction[] = [];
-	let pendingDiagnosticError: string | undefined;
 
 	const makeMockFetch = (
 		providerName: string,
@@ -337,15 +324,11 @@ export async function createVideoSession(
 				body: raw ? (JSON.parse(raw) as Record<string, unknown>) : {},
 			});
 			const next = actionQueue.shift() ?? { kind: "text", text: "done" };
-			await next.beforeRespond?.();
 			if (next.kind === "http_error") {
 				return new Response(next.body, {
 					status: next.status,
 					headers: { "content-type": "application/json" },
 				});
-			}
-			if (next.kind === "text" && next.diagnosticError) {
-				pendingDiagnosticError = next.diagnosticError;
 			}
 			const sse =
 				protocol === "interactions"
@@ -360,7 +343,6 @@ export async function createVideoSession(
 
 	const interactionsFetch = makeMockFetch("google-ai-ultra", "interactions");
 	const responsesFetch = makeMockFetch("cliproxyapi", "responses");
-	const openAiFetch = makeMockFetch("openai", "responses");
 	const fakeJwt = makeFakeJwt();
 
 	const modelRuntime = await ModelRuntime.create({
@@ -486,66 +468,18 @@ export async function createVideoSession(
 	});
 	await modelRuntime.setRuntimeApiKey("antigravity", "fixture-only");
 
-	if (options.registerOpenAiDuplicateModel) {
-		modelRuntime.registerProvider("openai", {
-			api: "openai-responses",
-			baseUrl: "http://127.0.0.1:1/openai/v1",
-			apiKey: "sk-fixture",
-			streamSimple: (
-				model: Model<Api>,
-				context: TranscriptContext,
-				streamOptions?: SimpleStreamOptions,
-			) =>
-				streamOpenAIResponses(model as Model<"openai-responses">, context, {
-					...streamOptions,
-					apiKey: "sk-fixture",
-					maxRetries: 0,
-					fetch: openAiFetch,
-				}),
-			models: [
-				{
-					id: options.registerOpenAiDuplicateModel,
-					name: "Duplicate ID on Direct OpenAI",
-					reasoning: false,
-					input: ["text", "image"],
-					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-					contextWindow: 200_000,
-					maxTokens: 16_384,
-				},
-			],
-		});
-		await modelRuntime.setRuntimeApiKey("openai", "sk-fixture");
-	}
-
 	const getModel = (provider: string, id: string) => {
 		const found = modelRuntime.getModel(provider, id);
 		if (!found) throw new Error(`Missing fixture model ${provider}/${id}`);
 		return found;
 	};
 
-	const diagnosticInjector: ExtensionFactory = (pi) => {
-		pi.on("message_end", (event) => {
-			if (event.message.role !== "assistant" || !pendingDiagnosticError) return;
-			const errText = pendingDiagnosticError;
-			pendingDiagnosticError = undefined;
-			const copy = { ...event.message };
-			appendAssistantMessageDiagnostic(
-				copy,
-				createAssistantMessageDiagnostic(
-					"websocket_fallback",
-					new Error(errText),
-					{ echoedPayload: errText },
-				),
-			);
-			return { message: copy };
-		});
-	};
-
 	const settingsManager = SettingsManager.inMemory({
 		retry: { enabled: false },
 		...options.settings,
 	});
-	const self: ExtensionFactory = (pi) => properVideo(pi, configPath);
+	const self: ExtensionFactory = (pi) =>
+		properVideo(pi, configPath, options.worker);
 	const loader = new DefaultResourceLoader({
 		cwd: dir,
 		agentDir: dir,
@@ -554,13 +488,7 @@ export async function createVideoSession(
 		noPromptTemplates: true,
 		noThemes: true,
 		noContextFiles: true,
-		extensionFactories: [
-			diagnosticInjector,
-			...(options.before ?? []),
-			self,
-			...(options.twice ? [self] : []),
-			...(options.after ?? []),
-		],
+		extensionFactories: [self],
 	});
 	await loader.reload();
 

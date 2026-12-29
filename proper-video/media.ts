@@ -14,12 +14,6 @@ export class VideoReadError extends Error {
 	}
 }
 
-export const TOKENS_PER_SECOND: Readonly<Record<VideoWire, number>> = {
-	"google-interactions": 75,
-	"cliproxyapi-responses": 300,
-};
-
-export const DEFAULT_RESERVE_TOKENS = 16_384;
 const HEADER_SNIFF_BYTES = 4096;
 const READ_CHUNK_BYTES = 1024 * 1024;
 const MAX_TOP_LEVEL_BOXES = 256;
@@ -136,7 +130,7 @@ function decodeLocalInput(rawPath: string, home = homedir()): string {
 	return trimmed;
 }
 
-// @lat: [[proper-video#Guards and error redaction]]
+// @lat: [[proper-video#Guards]]
 export function isVideoPath(rawPath: string): boolean {
 	if (typeof rawPath !== "string" || !rawPath.trim()) return false;
 	const trimmed = rawPath.trim();
@@ -539,20 +533,11 @@ export async function readIsoMetadata(
 	return { hasMoov: false, durationSeconds: undefined };
 }
 
-export interface ContextBudget {
-	contextWindow: number;
-	usedTokens: number | null;
-	pendingTokens: number;
-	reserveTokens?: number;
-}
-
 export interface LoadVideoOptions {
 	rawPath: string;
 	cwd: string;
 	wire: VideoWire;
 	maxFileBytes: number;
-	remainingRunBytes: number;
-	contextBudget?: ContextBudget;
 	signal?: AbortSignal;
 }
 
@@ -564,7 +549,6 @@ export interface LoadedVideo {
 	rawBytes: number;
 	data: string;
 	durationSeconds: number | undefined;
-	estimatedTokens: number | undefined;
 }
 
 function throwIfAborted(signal?: AbortSignal): void {
@@ -651,19 +635,67 @@ async function openRegularVideoFile(
 	}
 }
 
-/** The absolute path of an existing non-empty regular video file, for models that open it themselves. */
-export async function locateVideoFile(
+/** Sniffs the container and reads the ISO duration from the header; rejects anything that is not a complete video. */
+async function probeContainer(
+	handle: FileHandle,
+	resolvedPath: string,
+	size: number,
+): Promise<{ container: ContainerKind; durationSeconds: number | undefined }> {
+	const header = await readExactRange(
+		handle,
+		0,
+		Math.min(size, HEADER_SNIFF_BYTES),
+	);
+	const sniffed = sniffVideoContainer(header, size);
+	if (!sniffed.ok) {
+		throw new VideoReadError(
+			`Rejected "${basename(resolvedPath)}": ${sniffed.reason}`,
+		);
+	}
+	if (sniffed.container !== "mp4" && sniffed.container !== "mov") {
+		return { container: sniffed.container, durationSeconds: undefined };
+	}
+	const iso = await readIsoMetadata(handle, size);
+	if (!iso.hasMoov) {
+		throw new VideoReadError(
+			`Rejected "${basename(resolvedPath)}": ISO/QuickTime container is missing a valid moov atom (file may be incomplete).`,
+		);
+	}
+	return {
+		container: sniffed.container,
+		durationSeconds: iso.durationSeconds,
+	};
+}
+
+export interface InspectedVideo {
+	resolvedPath: string;
+	filename: string;
+	container: ContainerKind;
+	rawBytes: number;
+	durationSeconds: number | undefined;
+}
+
+/** Validates a video that the model's own agent will open: header checks only, the payload is never read. */
+export async function inspectVideoFile(
 	rawPath: string,
 	cwd: string,
 	signal?: AbortSignal,
-): Promise<string> {
-	const { handle, resolvedPath } = await openRegularVideoFile(
+): Promise<InspectedVideo> {
+	const { handle, resolvedPath, stat } = await openRegularVideoFile(
 		rawPath,
 		cwd,
 		signal,
 	);
-	await handle.close();
-	return resolvedPath;
+	try {
+		return {
+			resolvedPath,
+			filename: basename(resolvedPath),
+			rawBytes: stat.size,
+			...(await probeContainer(handle, resolvedPath, stat.size)),
+		};
+	} finally {
+		await handle.close();
+	}
 }
 
 export async function loadVideoFile(
@@ -680,70 +712,18 @@ export async function loadVideoFile(
 				`Video "${basename(resolvedPath)}" is ${formatBytes(stat.size)}, exceeding the per-file limit of ${formatBytes(options.maxFileBytes)}. Trim or re-encode the clip, or raise maxFileBytes in proper-video.json.`,
 			);
 		}
-		if (stat.size > options.remainingRunBytes) {
-			throw new VideoReadError(
-				`Video "${basename(resolvedPath)}" is ${formatBytes(stat.size)}, exceeding the remaining per-run video budget of ${formatBytes(Math.max(0, options.remainingRunBytes))}. Wait for the current run to finish before staging another clip.`,
-			);
-		}
-
 		throwIfAborted(options.signal);
-		const header = await readExactRange(
+		const { container, durationSeconds } = await probeContainer(
 			handle,
-			0,
-			Math.min(stat.size, HEADER_SNIFF_BYTES),
+			resolvedPath,
+			stat.size,
 		);
-		const sniffed = sniffVideoContainer(header, stat.size);
-		if (!sniffed.ok) {
-			throw new VideoReadError(
-				`Rejected "${basename(resolvedPath)}": ${sniffed.reason}`,
-			);
-		}
 
-		let durationSeconds: number | undefined;
-		if (sniffed.container === "mp4" || sniffed.container === "mov") {
-			const iso = await readIsoMetadata(handle, stat.size);
-			if (!iso.hasMoov) {
-				throw new VideoReadError(
-					`Rejected "${basename(resolvedPath)}": ISO/QuickTime container is missing a valid moov atom (file may be incomplete).`,
-				);
-			}
-			durationSeconds = iso.durationSeconds;
-		}
-
-		const mimeType = mimeTypeForWire(sniffed.container, options.wire);
+		const mimeType = mimeTypeForWire(container, options.wire);
 		if (!mimeType) {
 			throw new VideoReadError(
-				`Container "${sniffed.container}" is not supported on the ${options.wire} wire route. Convert "${basename(resolvedPath)}" to MP4 or WebM.`,
+				`Container "${container}" is not supported on the ${options.wire} wire route. Convert "${basename(resolvedPath)}" to MP4 or WebM.`,
 			);
-		}
-
-		const estimatedTokens =
-			durationSeconds !== undefined
-				? Math.max(
-						1,
-						Math.ceil(durationSeconds * TOKENS_PER_SECOND[options.wire]),
-					)
-				: undefined;
-		const budget = options.contextBudget;
-		if (
-			estimatedTokens !== undefined &&
-			budget &&
-			budget.contextWindow > 0 &&
-			budget.usedTokens !== null
-		) {
-			const reserve = budget.reserveTokens ?? DEFAULT_RESERVE_TOKENS;
-			const available = Math.max(
-				0,
-				budget.contextWindow -
-					reserve -
-					budget.usedTokens -
-					budget.pendingTokens,
-			);
-			if (estimatedTokens > available) {
-				throw new VideoReadError(
-					`Video "${basename(resolvedPath)}" (${formatDuration(durationSeconds ?? 0)}, ~${estimatedTokens.toLocaleString("en-US")} tokens) exceeds the remaining context budget (~${available.toLocaleString("en-US")} tokens before compaction). Trim the clip or compact the session first.`,
-				);
-			}
 		}
 
 		const buffer = Buffer.allocUnsafe(stat.size);
@@ -766,12 +746,11 @@ export async function loadVideoFile(
 		return {
 			resolvedPath,
 			filename: basename(resolvedPath),
-			container: sniffed.container,
+			container,
 			mimeType,
 			rawBytes: stat.size,
 			data: buffer.toString("base64"),
 			durationSeconds,
-			estimatedTokens,
 		};
 	} finally {
 		await handle.close();

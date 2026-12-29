@@ -98,7 +98,7 @@ unpinned sources so `pi update --extensions` can update them later.
 | --- | --- | --- |
 | `npm:proper-base` | always | Baseline session behavior for this setup: transcript cleanup, prompt editing and history, image previews, cancellation, session titles, footer layout. |
 | `npm:proper-llm-router` | optional | Routes the first task through Pi's authenticated chat models. CLIProxyAPI quota checks are optional (step 6). |
-| `npm:proper-video` | optional | Attaches local video files natively for supported Gemini and CLIProxyAPI routes during the active run, and points Gemini served by an agent bridge at the agent's own file tool. |
+| `npm:proper-video` | optional | Adds `read_video`: a video-capable model (Gemini or CLIProxyAPI GLM) watches a local video and answers a question about it in text, from any session model. |
 | `npm:proper-compact` | optional | Summarizes long sessions and adds branch-scoped transcript recall. |
 | `npm:proper-model-prompts` | optional | Applies built-in and user-defined instructions by model and run mode. |
 | `npm:proper-pacify` | optional | Rewrites your prompt's tone to neutral and direct without changing what it asks for. |
@@ -127,9 +127,7 @@ Selection rules:
 - For `proper-flow` parallel workflows, offer `pi-subagents` 0.91.0 or newer
   with workflow scripts enabled. Do not assume the user chose it.
 - When installing both the CLIProxyAPI provider and `proper-compact`, install
-  the provider first so its proactive compaction hook runs first. When
-  installing both `proper-video` and `proper-compact`, install `proper-video`
-  before `proper-compact`.
+  the provider first so its proactive compaction hook runs first.
 - Accept "all", "none", or any subset. Never install an unselected package.
 
 Then install exactly the accepted set:

@@ -4,13 +4,13 @@ lat:
 ---
 # Verification
 
-Offline tests cover bundled virtual-module loading, container sniffing, ISO duration and budgets, configuration and route authorization, real provider serialization, and live AgentSession run lifecycles.
+Offline tests cover bundled virtual-module loading, container sniffing, ISO duration and file guards, configuration and route resolution, wire requests, the video model choice, agent workers, and guards.
 
 ## Bundled loading
 
 The distributed runtime sources load in an isolated directory using only Pi's public virtual modules.
 
-Registration sets `read_video` to `model-only` and `sequential` and attaches the lifecycle hooks without slash commands.
+Registration sets `read_video` to `model-only` and attaches exactly the `tool_call` and `before_agent_start` hooks, with no slash commands.
 
 ## Container sniffing
 
@@ -18,32 +18,38 @@ Magic-byte sniffing distinguishes MP4, QuickTime MOV, WebM, and Matroska MKV whi
 
 Checks verify `ftyp` `qt  ` and classic `moov` atoms, mandatory `moov` presence on both MP4 and MOV, rejection of EOF/oversized `ftyp` headers, HEIF/AVIF major or compatible brands, M4A audio major brands, non-ASCII EBML `DocType` bytes, and spoofed text files, plus route-specific MIME mapping.
 
-## ISO duration and budgets
+## ISO duration and file guards
 
-Positional box walking parses MP4 and MOV durations and enforces pre-flight token and byte budgets before full-file allocation.
+Positional box walking parses MP4 and MOV durations, and both the full load and the header-only inspection reject unusable paths before any payload allocation.
 
-Cases cover 32-bit, 64-bit, EOF-metadata (`moov` after `mdat`), and `mvhd` v0/v1 headers, malformed box sizes, zero timescales, per-file and per-run byte caps, `@`, `~/`, `file://`, and macOS narrow no-break space paths, and exclusion of `.ts`, `.mts`, and `.cts` from `isVideoPath`.
+Cases cover 32-bit, 64-bit, EOF-metadata (`moov` after `mdat`), and `mvhd` v0/v1 headers, malformed box sizes, zero timescales, header-only inspection returning path, container and duration without data, the per-file byte cap, directory, empty and missing files, `@`, `~/`, `file://`, and macOS narrow no-break space paths, and exclusion of `.ts`, `.mts`, and `.cts` from `isVideoPath`.
 
 ## Configuration and route authorization
 
-Configuration loading validates limits and ordered model rules while failing closed on unsupported wire APIs and scrubbing multi-megabyte error echoes in `O(1)` stack.
+Configuration loading validates limits, the `model` reference, and ordered model rules while failing closed on unsupported apis and scrubbing multi-megabyte error echoes in `O(1)` stack.
 
-Tests verify missing-file defaults, `*` wildcards and `!` exclusions, `ConfigError` on unreadable files, unknown keys, or out-of-range caps, strict denial of direct `openai-responses` and `openai-codex-responses` even under wildcard rules, and linear redaction of 35M-char data URLs, reordered/escaped/truncated JSON video echoes, and assistant diagnostics.
+Tests verify missing-file defaults, `model` parsing at the first slash and rejection of malformed values, `*` wildcards and `!` exclusions, `ConfigError` on unreadable files, unknown keys (including the removed `maxRunBytes`), or out-of-range caps, wire routes for Gemini Interactions and CLIProxyAPI GLM, no route when disabled, strict denial of direct `openai-responses` and `openai-codex-responses` even under wildcard rules, and linear redaction of 35M-char data URLs, reordered, escaped or truncated JSON video echoes, and a known payload echoed whole or cut short.
 
-## Real provider serialization
+## Wire requests
 
-Real `@earendil-works/pi-ai` Google Interactions and OpenAI Codex Responses serializers receive copy-on-write video attachments bound to their originating tool call ID without mutating input objects.
+A real AgentSession with offline SSE transports and the real `@earendil-works/pi-ai` serializers verifies that the question and the video leave in one side request and only text returns.
 
-Cases cover string `function_result.result` conversion, compound `call_id|fc_id` parallel tool-output batches, skipping errored or mismatched-ID `read_video` outputs and forged markers in other tools, idempotency on repeated passes, and rejection of mismatched wire payloads.
+Cases cover a Claude session asking a configured Gemini model, the exact `user_input` step with text and video on Interactions and the exact `role: "user"` item with `input_video` on Responses, the answer reaching the session as tool text with model, container, size and duration, no base64 in any session request or in the session JSONL, a recorded `video` usage entry, a second call sending its own single-turn request, MOV and MKV MIME types on Responses, MKV refused on Interactions, and the configured per-file cap. A unit test covers appending to the last user item without mutating the input, a bare-string user turn, and every unrecognized payload shape returning undefined.
 
-## Native agent routes
+## Video model
 
-A real AgentSession on a stand-in `agy-bridge` provider verifies that bridge models are pointed at the agent's own file tool and that the prompt lines follow the model.
+Sessions on different models verify which model is asked and that a bad configuration is explained instead of silently replaced.
 
-Cases cover rule evaluation (Gemini allowed, Claude denied, user deny and allow rules, never an inject route), the native line and its limits rule replacing the stock lines for Gemini on the first and on a later turn of the same run, the `read` guard and `read_video` both returning the pointer with the resolved path, rejection of missing, directory, and empty paths, no bytes in any request, Claude on the same bridge getting no lines on any turn and truthful refusals, the stock lines returning on an inject route in the same session, and blocked media withholding the pointer in the prompt, `read` guard, `read_video`, and virtual-selection prompts.
+Cases cover a video-capable session model being asked itself in a separate single-turn request, a session model without video getting the agent route ahead of the available wire routes, a configured model Pi does not have, a configured model with no video route, and the tool's prompt lines disappearing when no model can answer.
 
-## Live sessions and run lifecycle
+## Agent workers
 
-A real AgentSession with offline SSE transports verifies active-run injection, settle eviction, virtual routing, token budgeting, error redaction, and reload behavior.
+A real AgentSession on a stand-in `agy-bridge` provider with an injected worker verifies what a worker is asked and that unusable files never reach one.
 
-Cases verify MP4 and WebM wire blocks, `agent_settled` eviction before a new prompt, mid-run steering retention, mid-run switch to an unsupported model, virtual `pi-virtual` routing and ambiguous-ID denial, multi-clip token budgeting without double-counting reported usage, `tool_result` error revocation on Responses, `read` blocking under invalid config while allowing `.ts` reads, a double-loaded copy staying inert, `session_tree`, a late `enabled: false`, `session.reload()`, `images.blockImages`, and zero base64 in disk JSONL.
+Cases cover rule evaluation (Gemini allowed, Claude denied, user allow and deny rules), a session that itself runs on the bridge model, the worker request's package, model, working directory, system prompt (file tool, options, limits) and user message (resolved path, description, question), the answer and its header as a non-error result, rejection of non-video and missing files, refusal of a file one byte over the route ceiling without starting a worker, no video bytes in any request, a worker failure surfacing as the tool error, Claude on the same bridge being served by Gemini, and the real worker refusing to start when the model's package is not loaded.
+
+## Guards
+
+Failure and refusal paths verify that no video bytes reach the session and that each blocked state names its own reason.
+
+Cases cover a provider error echoing the data URL being redacted, `read` on a video path being sent to `read_video` while `.ts` files read normally, a missing file, a disabled configuration (refusal, no prompt lines), an invalid configuration (refusal, guarded `read`, one notice), and `images.blockImages` (refusal from both tools, no prompt lines, no request to any video model).

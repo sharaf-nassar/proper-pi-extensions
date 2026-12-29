@@ -1,20 +1,12 @@
 import { readFileSync } from "node:fs";
-import {
-	type ContainerKind,
-	mimeTypeForWire,
-	type VideoWire,
-} from "./media.ts";
+import type { VideoWire } from "./media.ts";
 
 export const CONFIG_FILE = "proper-video.json";
 export const READ_VIDEO_TOOL = "read_video";
 export const DEFAULT_MAX_FILE_BYTES = 25 * 1024 * 1024;
-export const DEFAULT_MAX_RUN_BYTES = 40 * 1024 * 1024;
 export const HARD_MAX_FILE_BYTES = 100 * 1024 * 1024;
-export const HARD_MAX_RUN_BYTES = 100 * 1024 * 1024;
 
-const SYNTHETIC_VIDEO_PREFIX = "[Attached video for read_video: ";
 const REDACTED_MARKER = "[redacted by proper-video]";
-const VIDEO_REF_PATTERN = /\[proper-video:([0-9a-f]{32})\]/gu;
 // Bounded short prefix matchers only: base64 runs are scanned linearly in O(1) stack.
 const DATA_VIDEO_PREFIX = /data:video\/[a-z0-9.+-]+;base64,/giu;
 const JSON_DATA_KEY_PREFIX = /\\?"data\\?"\s*:\s*\\?"/gu;
@@ -33,11 +25,17 @@ export interface VideoRule {
 	allow: boolean;
 }
 
+export interface ModelRef {
+	provider: string;
+	id: string;
+}
+
 export interface VideoConfig {
 	enabled: boolean;
 	defaults: boolean;
+	/** The model that watches every video; unset picks one, see pickVideoModel. */
+	model?: ModelRef;
 	maxFileBytes: number;
-	maxRunBytes: number;
 	rules: VideoRule[];
 }
 
@@ -45,27 +43,12 @@ export interface PhysicalModel {
 	provider: string;
 	api: string;
 	id: string;
-	contextWindow?: number;
-}
-
-export interface StagedVideoLookup {
-	filename: string;
-	container: ContainerKind;
-	data: string;
-	toolCallId?: string;
-}
-
-export interface ResolvedAttachment {
-	filename: string;
-	mimeType: string;
-	data: string;
 }
 
 export const DEFAULT_CONFIG: VideoConfig = {
 	enabled: true,
 	defaults: true,
 	maxFileBytes: DEFAULT_MAX_FILE_BYTES,
-	maxRunBytes: DEFAULT_MAX_RUN_BYTES,
 	rules: [],
 };
 
@@ -76,25 +59,31 @@ const BUILTIN_RULES: Readonly<Record<VideoWire, readonly VideoRule[]>> = {
 	],
 };
 
-/** How a model that runs its own tool loop opens a local video itself. */
-export interface NativeRoute {
+/** A model served by another agent, which opens the video with its own file tool. */
+export interface AgentRoute {
+	/** The Pi package that provides the model; a worker loads nothing else. */
+	package: string;
 	tool: string;
 	options: string;
-	/** What the agent's tool drops without saying why, as a prompt rule. */
+	/** Largest file the agent's tool plays; a larger one comes back omitted with no reason. */
+	maxFileBytes: number;
+	/** How to pace reads so the video stays visible. */
 	limits: string;
 }
 
-// Agent bridges expose no request to inject into; their agent reads the file.
-const NATIVE_ROUTES: Readonly<
-	Record<string, NativeRoute & { rules: readonly VideoRule[] }>
+// Pi builds no request for these apis, so there is nothing to attach bytes to.
+const AGENT_ROUTES: Readonly<
+	Record<string, AgentRoute & { rules: readonly VideoRule[] }>
 > = {
 	"agy-bridge": {
+		package: "pi-antigravity-bridge",
 		tool: "read_file",
 		options:
-			'VideoOptions: FPS, StartTime/EndTime, ContentLayers ["frames","audio"]',
-		// Measured on gemini-4-neon, 2026-12-28: 44.4 MiB read, 60.0 MiB did not.
+			'VideoOptions: FPS up to 24 (default 1), StartTime/EndTime in ms (default the first 60 frames, at most 600 frames per call), MediaResolution "low", "medium" or "high" (default "low"), ContentLayers from "frames", "audio", "transcript"',
+		// Measured on agy 1.6.5, 2026-12-28: 50,150,000 bytes played, 50,600,000 did not.
+		maxFileBytes: 48 * 1024 * 1024,
 		limits:
-			"Read one video window per turn and write down what you see before the next read: only the most recent video read stays visible, so parallel and earlier reads turn into `omitted: unavailable`. A file over about 45 MB returns `omitted: unavailable` at any setting, so trim or transcode it below that first.",
+			'Read one video window per turn and note what you see before the next read: only the most recent video read stays visible, so parallel and earlier reads turn into `omitted: unavailable`. Always keep "frames" in ContentLayers and add "audio" or "transcript" to it when sound matters: a read without "frames" comes back empty or fails the whole request.',
 		// agy refuses video on its Claude models.
 		rules: [{ models: ["gemini-*"], allow: true }],
 	},
@@ -103,8 +92,8 @@ const NATIVE_ROUTES: Readonly<
 const ROOT_KEYS = new Set([
 	"enabled",
 	"defaults",
+	"model",
 	"maxFileBytes",
-	"maxRunBytes",
 	"rules",
 ]);
 const RULE_KEYS = new Set(["models", "allow"]);
@@ -202,6 +191,21 @@ function parseRule(value: unknown, index: number, path: string): VideoRule {
 	return { models, allow: value.allow };
 }
 
+function parseModelRef(value: unknown, path: string): ModelRef {
+	const slash = typeof value === "string" ? value.indexOf("/") : -1;
+	if (
+		typeof value !== "string" ||
+		/\s/u.test(value) ||
+		slash <= 0 ||
+		slash === value.length - 1
+	) {
+		throw new ConfigError(
+			`${path}: "model" must be a "provider/model-id" string.`,
+		);
+	}
+	return { provider: value.slice(0, slash), id: value.slice(slash + 1) };
+}
+
 export function parseConfig(raw: unknown, path = CONFIG_FILE): VideoConfig {
 	if (!isRecord(raw)) {
 		throw new ConfigError(`${path}: configuration root must be a JSON object.`);
@@ -236,20 +240,6 @@ export function parseConfig(raw: unknown, path = CONFIG_FILE): VideoConfig {
 					HARD_MAX_FILE_BYTES,
 					path,
 				);
-	const maxRunBytes =
-		raw.maxRunBytes === undefined
-			? Math.max(DEFAULT_CONFIG.maxRunBytes, maxFileBytes)
-			: parseByteLimit(
-					raw.maxRunBytes,
-					"maxRunBytes",
-					HARD_MAX_RUN_BYTES,
-					path,
-				);
-	if (maxFileBytes > maxRunBytes) {
-		throw new ConfigError(
-			`${path}: "maxFileBytes" (${maxFileBytes}) cannot exceed "maxRunBytes" (${maxRunBytes}).`,
-		);
-	}
 	let rules: VideoRule[] = [];
 	if (raw.rules !== undefined) {
 		if (!Array.isArray(raw.rules)) {
@@ -257,7 +247,15 @@ export function parseConfig(raw: unknown, path = CONFIG_FILE): VideoConfig {
 		}
 		rules = raw.rules.map((entry, idx) => parseRule(entry, idx, path));
 	}
-	return { enabled, defaults, maxFileBytes, maxRunBytes, rules };
+	return {
+		enabled,
+		defaults,
+		...(raw.model !== undefined
+			? { model: parseModelRef(raw.model, path) }
+			: {}),
+		maxFileBytes,
+		rules,
+	};
 }
 
 // @lat: [[proper-video#Configuration]]
@@ -292,17 +290,6 @@ export function wireForApi(api: string): VideoWire | undefined {
 	return undefined;
 }
 
-// @lat: [[proper-video#Route authorization]]
-export function resolveVideoRoute(
-	model: PhysicalModel | undefined,
-	config: VideoConfig,
-): VideoWire | undefined {
-	if (!config.enabled || !model) return undefined;
-	const wire = wireForApi(model.api);
-	if (!wire) return undefined;
-	return isAllowed(BUILTIN_RULES[wire], model, config) ? wire : undefined;
-}
-
 function isAllowed(
 	builtin: readonly VideoRule[],
 	model: PhysicalModel,
@@ -318,384 +305,82 @@ function isAllowed(
 	return allowed;
 }
 
-/** Whether `api` is an agent bridge that opens local videos natively instead of receiving HTTP wire payloads. */
-export function isNativeRouteApi(api: string): boolean {
-	return Object.hasOwn(NATIVE_ROUTES, api);
-}
+export type VideoRoute =
+	| { kind: "wire"; wire: VideoWire }
+	| { kind: "agent"; agent: AgentRoute };
 
-/** The native file tool to point at, for a model whose agent reads video itself. */
-// @lat: [[proper-video#Native agent routes]]
-export function resolveNativeRoute(
+/** How `model` can be shown a video, or undefined when it cannot watch one. */
+// @lat: [[proper-video#Video routes]]
+export function resolveVideoRoute(
 	model: PhysicalModel | undefined,
 	config: VideoConfig,
-): NativeRoute | undefined {
+): VideoRoute | undefined {
 	if (!config.enabled || !model) return undefined;
-	const route = NATIVE_ROUTES[model.api];
-	if (!route || !isAllowed(route.rules, model, config)) return undefined;
-	return route;
-}
-
-export function formatVideoRefMarker(refId: string): string {
-	return `[proper-video:${refId}]`;
-}
-
-export function extractVideoRefIds(text: string): string[] {
-	const ids: string[] = [];
-	for (const match of text.matchAll(VIDEO_REF_PATTERN)) {
-		const id = match[1];
-		if (id && !ids.includes(id)) ids.push(id);
+	const wire = wireForApi(model.api);
+	if (wire) {
+		return isAllowed(BUILTIN_RULES[wire], model, config)
+			? { kind: "wire", wire }
+			: undefined;
 	}
-	return ids;
+	const agent = AGENT_ROUTES[model.api];
+	return agent && isAllowed(agent.rules, model, config)
+		? { kind: "agent", agent }
+		: undefined;
 }
 
-export function isGoogleInteractionsPayload(
+type Part = Record<string, unknown>;
+
+function withVideoOnLastUserItem(
 	payload: Record<string, unknown>,
-): boolean {
-	if (payload.store !== false || !Array.isArray(payload.input)) return false;
-	for (const item of payload.input) {
-		if (!isRecord(item)) return false;
-		if (
-			"role" in item ||
-			item.type === "function_call_output" ||
-			item.type === "custom_tool_call_output"
-		) {
-			return false;
-		}
-	}
-	return true;
+	isUser: (item: Part) => boolean,
+	textPart: (text: string) => Part,
+	videoPart: Part,
+): Record<string, unknown> | undefined {
+	const items = payload.input;
+	if (!Array.isArray(items)) return undefined;
+	const index = items.findLastIndex((item) => isRecord(item) && isUser(item));
+	if (index === -1) return undefined;
+	const item = items[index] as Part;
+	const content =
+		typeof item.content === "string"
+			? [textPart(item.content)]
+			: Array.isArray(item.content)
+				? item.content
+				: undefined;
+	if (!content) return undefined;
+	const input = [...items];
+	input[index] = { ...item, content: [...content, videoPart] };
+	return { ...payload, input };
 }
 
-export function isResponsesPayload(payload: Record<string, unknown>): boolean {
-	if (payload.store === true || !Array.isArray(payload.input)) return false;
-	for (const item of payload.input) {
-		if (!isRecord(item)) return false;
-		if (item.type === "user_input" || item.type === "function_result") {
-			return false;
-		}
-	}
-	return true;
-}
-
-function extractInteractionsResultText(result: unknown): {
-	text: string;
-	alreadyHasVideo: boolean;
-} {
-	if (typeof result === "string") {
-		return { text: result, alreadyHasVideo: false };
-	}
-	if (!Array.isArray(result)) {
-		return { text: "", alreadyHasVideo: false };
-	}
-	const chunks: string[] = [];
-	let alreadyHasVideo = false;
-	for (const part of result) {
-		if (!isRecord(part)) continue;
-		if (part.type === "video") alreadyHasVideo = true;
-		if (part.type === "text" && typeof part.text === "string") {
-			chunks.push(part.text);
-		}
-	}
-	return { text: chunks.join("\n"), alreadyHasVideo };
-}
-
-function extractResponsesOutputText(output: unknown): string {
-	if (typeof output === "string") return output;
-	if (!Array.isArray(output)) return "";
-	const chunks: string[] = [];
-	for (const part of output) {
-		if (
-			isRecord(part) &&
-			part.type === "input_text" &&
-			typeof part.text === "string"
-		) {
-			chunks.push(part.text);
-		}
-	}
-	return chunks.join("\n");
-}
-
-function isSyntheticVideoUserMessage(item: unknown): boolean {
-	if (!isRecord(item) || item.role !== "user" || !Array.isArray(item.content)) {
-		return false;
-	}
-	const first = item.content[0];
-	return (
-		isRecord(first) &&
-		first.type === "input_text" &&
-		typeof first.text === "string" &&
-		first.text.startsWith(SYNTHETIC_VIDEO_PREFIX) &&
-		item.content.some((part) => isRecord(part) && part.type === "input_video")
-	);
-}
-
-export interface InjectionResult {
-	payload: unknown;
-	injectedCount: number;
-	skippedUnsupportedContainer: string[];
-}
-
-function normalizeResponsesIdPart(part: string): string {
-	const sanitized = part.replace(/[^a-zA-Z0-9_-]/gu, "_");
-	const capped = sanitized.length > 64 ? sanitized.slice(0, 64) : sanitized;
-	return capped.replace(/_+$/u, "");
-}
-
-function matchesWireToolCallId(
-	wireCallId: string,
-	stagedToolCallId: string,
-): boolean {
-	if (wireCallId === stagedToolCallId) return true;
-	const prefix = stagedToolCallId.split("|")[0] ?? stagedToolCallId;
-	if (wireCallId === prefix) return true;
-	if (wireCallId === normalizeResponsesIdPart(stagedToolCallId)) return true;
-	return wireCallId === normalizeResponsesIdPart(prefix);
-}
-
-function injectGoogleInteractions(
-	payload: Record<string, unknown>,
-	lookup: (refId: string) => StagedVideoLookup | undefined,
-): InjectionResult {
-	const steps = payload.input as unknown[];
-	const injectedRefs = new Set<string>();
-	const skippedUnsupportedContainer: string[] = [];
-	let nextSteps: unknown[] | undefined;
-
-	for (let i = 0; i < steps.length; i++) {
-		const step = steps[i];
-		if (
-			!isRecord(step) ||
-			step.type !== "function_result" ||
-			step.name !== READ_VIDEO_TOOL ||
-			step.is_error === true
-		) {
-			continue;
-		}
-		const { text, alreadyHasVideo } = extractInteractionsResultText(
-			step.result,
-		);
-		if (alreadyHasVideo || !text) continue;
-		const refIds = extractVideoRefIds(text);
-		if (refIds.length === 0) continue;
-
-		const videoParts: Array<{
-			type: "video";
-			mime_type: string;
-			data: string;
-		}> = [];
-		for (const refId of refIds) {
-			if (injectedRefs.has(refId)) continue;
-			const staged = lookup(refId);
-			if (!staged) continue;
-			if (
-				staged.toolCallId !== undefined &&
-				(typeof step.call_id !== "string" ||
-					!matchesWireToolCallId(step.call_id, staged.toolCallId))
-			) {
-				continue;
-			}
-			const mimeType = mimeTypeForWire(staged.container, "google-interactions");
-			if (!mimeType) {
-				skippedUnsupportedContainer.push(staged.filename);
-				continue;
-			}
-			injectedRefs.add(refId);
-			videoParts.push({
-				type: "video",
-				mime_type: mimeType,
-				data: staged.data,
-			});
-		}
-		if (videoParts.length === 0) continue;
-
-		const baseParts =
-			typeof step.result === "string"
-				? step.result.length > 0
-					? [{ type: "text", text: step.result }]
-					: []
-				: Array.isArray(step.result)
-					? [...step.result]
-					: [];
-		nextSteps ??= [...steps];
-		nextSteps[i] = { ...step, result: [...baseParts, ...videoParts] };
-	}
-
-	if (!nextSteps) {
-		return {
-			payload,
-			injectedCount: 0,
-			skippedUnsupportedContainer,
-		};
-	}
-	return {
-		payload: { ...payload, input: nextSteps },
-		injectedCount: injectedRefs.size,
-		skippedUnsupportedContainer,
-	};
-}
-
-function isResponsesToolOutput(item: unknown): item is Record<string, unknown> {
-	return (
-		isRecord(item) &&
-		(item.type === "function_call_output" ||
-			item.type === "custom_tool_call_output")
-	);
-}
-
-function injectCliproxyResponses(
-	payload: Record<string, unknown>,
-	lookup: (refId: string) => StagedVideoLookup | undefined,
-): InjectionResult {
-	const items = payload.input as unknown[];
-	const readVideoCallIds = new Set<string>();
-	for (const item of items) {
-		if (
-			isRecord(item) &&
-			item.type === "function_call" &&
-			item.name === READ_VIDEO_TOOL &&
-			typeof item.call_id === "string" &&
-			item.call_id.length > 0
-		) {
-			readVideoCallIds.add(item.call_id);
-		}
-	}
-	if (readVideoCallIds.size === 0) {
-		return {
-			payload,
-			injectedCount: 0,
-			skippedUnsupportedContainer: [],
-		};
-	}
-
-	const injectedRefs = new Set<string>();
-	const skippedUnsupportedContainer: string[] = [];
-	const nextItems: unknown[] = [];
-	let changed = false;
-
-	let i = 0;
-	while (i < items.length) {
-		const current = items[i];
-		if (!isResponsesToolOutput(current)) {
-			nextItems.push(current);
-			i++;
-			continue;
-		}
-		let runEnd = i;
-		while (runEnd < items.length && isResponsesToolOutput(items[runEnd])) {
-			nextItems.push(items[runEnd]);
-			runEnd++;
-		}
-		if (isSyntheticVideoUserMessage(items[runEnd])) {
-			i = runEnd;
-			continue;
-		}
-
-		const attachments: ResolvedAttachment[] = [];
-		for (let j = i; j < runEnd; j++) {
-			const outputItem = items[j];
-			if (
-				!isRecord(outputItem) ||
-				outputItem.type !== "function_call_output" ||
-				typeof outputItem.call_id !== "string" ||
-				!readVideoCallIds.has(outputItem.call_id)
-			) {
-				continue;
-			}
-			const text = extractResponsesOutputText(outputItem.output);
-			if (!text) continue;
-			for (const refId of extractVideoRefIds(text)) {
-				if (injectedRefs.has(refId)) continue;
-				const staged = lookup(refId);
-				if (!staged) continue;
-				if (
-					staged.toolCallId !== undefined &&
-					!matchesWireToolCallId(outputItem.call_id, staged.toolCallId)
-				) {
-					continue;
-				}
-				const mimeType = mimeTypeForWire(
-					staged.container,
-					"cliproxyapi-responses",
-				);
-				if (!mimeType) {
-					skippedUnsupportedContainer.push(staged.filename);
-					continue;
-				}
-				injectedRefs.add(refId);
-				attachments.push({
-					filename: staged.filename,
-					mimeType,
-					data: staged.data,
-				});
-			}
-		}
-
-		if (attachments.length > 0) {
-			changed = true;
-			const content: Array<
-				| { type: "input_text"; text: string }
-				| { type: "input_video"; video_url: string }
-			> = [];
-			for (const attachment of attachments) {
-				content.push({
-					type: "input_text",
-					text: `${SYNTHETIC_VIDEO_PREFIX}${attachment.filename} (${attachment.mimeType})]`,
-				});
-				content.push({
-					type: "input_video",
-					video_url: `data:${attachment.mimeType};base64,${attachment.data}`,
-				});
-			}
-			nextItems.push({ role: "user", content });
-		}
-		i = runEnd;
-	}
-
-	if (!changed) {
-		return {
-			payload,
-			injectedCount: 0,
-			skippedUnsupportedContainer,
-		};
-	}
-	return {
-		payload: { ...payload, input: nextItems },
-		injectedCount: injectedRefs.size,
-		skippedUnsupportedContainer,
-	};
-}
-
-// @lat: [[proper-video#Wire payload injection]]
-export function injectVideosIntoPayload(
+/**
+ * A copy of the provider payload with the video added to its last user message, or
+ * undefined when the payload is not the shape this wire serializes.
+ */
+// @lat: [[proper-video#Wire requests]]
+export function attachVideoToPayload(
 	payload: unknown,
 	wire: VideoWire,
-	expectedModelId: string,
-	lookup: (refId: string) => StagedVideoLookup | undefined,
-): InjectionResult {
-	if (!isRecord(payload) || payload.model !== expectedModelId) {
-		return {
-			payload,
-			injectedCount: 0,
-			skippedUnsupportedContainer: [],
-		};
-	}
+	video: { mimeType: string; data: string },
+): Record<string, unknown> | undefined {
+	if (!isRecord(payload)) return undefined;
 	if (wire === "google-interactions") {
-		if (!isGoogleInteractionsPayload(payload)) {
-			return {
-				payload,
-				injectedCount: 0,
-				skippedUnsupportedContainer: [],
-			};
-		}
-		return injectGoogleInteractions(payload, lookup);
-	}
-	if (!isResponsesPayload(payload)) {
-		return {
+		return withVideoOnLastUserItem(
 			payload,
-			injectedCount: 0,
-			skippedUnsupportedContainer: [],
-		};
+			(item) => item.type === "user_input",
+			(text) => ({ type: "text", text }),
+			{ type: "video", mime_type: video.mimeType, data: video.data },
+		);
 	}
-	return injectCliproxyResponses(payload, lookup);
+	return withVideoOnLastUserItem(
+		payload,
+		(item) => item.role === "user",
+		(text) => ({ type: "input_text", text }),
+		{
+			type: "input_video",
+			video_url: `data:${video.mimeType};base64,${video.data}`,
+		},
+	);
 }
 
 function isBase64CharCode(code: number): boolean {
@@ -797,65 +482,4 @@ export function redactVideoDataUrls(
 		},
 	);
 	return text;
-}
-
-function redactJsonValue(
-	value: unknown,
-	knownSecrets?: Iterable<string>,
-): { value: unknown; changed: boolean } {
-	if (typeof value === "string") {
-		const next = redactVideoDataUrls(value, knownSecrets);
-		return { value: next, changed: next !== value };
-	}
-	if (Array.isArray(value)) {
-		let changed = false;
-		const next = value.map((item) => {
-			const res = redactJsonValue(item, knownSecrets);
-			if (res.changed) changed = true;
-			return res.value;
-		});
-		return { value: changed ? next : value, changed };
-	}
-	if (isRecord(value)) {
-		let changed = false;
-		const next: Record<string, unknown> = {};
-		for (const [k, v] of Object.entries(value)) {
-			const res = redactJsonValue(v, knownSecrets);
-			if (res.changed) changed = true;
-			next[k] = res.value;
-		}
-		return { value: changed ? next : value, changed };
-	}
-	return { value, changed: false };
-}
-
-export function redactAssistantErrorFields<
-	T extends {
-		errorMessage?: string;
-		diagnostics?: unknown;
-	},
->(message: T, knownSecrets?: Iterable<string>): T {
-	let changed = false;
-	let nextError = message.errorMessage;
-	if (typeof nextError === "string" && nextError.length > 0) {
-		const scrubbed = redactVideoDataUrls(nextError, knownSecrets);
-		if (scrubbed !== nextError) {
-			nextError = scrubbed;
-			changed = true;
-		}
-	}
-	let nextDiagnostics = message.diagnostics;
-	if (Array.isArray(nextDiagnostics) && nextDiagnostics.length > 0) {
-		const scrubbed = redactJsonValue(nextDiagnostics, knownSecrets);
-		if (scrubbed.changed) {
-			nextDiagnostics = scrubbed.value;
-			changed = true;
-		}
-	}
-	if (!changed) return message;
-	return {
-		...message,
-		...(nextError !== undefined ? { errorMessage: nextError } : {}),
-		...(nextDiagnostics !== undefined ? { diagnostics: nextDiagnostics } : {}),
-	};
 }
