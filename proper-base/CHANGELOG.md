@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.0]
+
+Subagents now run on the model configured for their agent instead of one the parent picks per task, and the scoped model list stays current while a session runs.
+
+### Highlights
+
+- **Subagent models come from configuration** - The multi-agent prompt no longer asks the agent to choose a model for each delegation. Each child uses the model pi-subagents resolves for its agent: `subagents.agentOverrides.<name>.model`, the agent's own `model`, `subagents.defaultModel`, then the session's model. The agent passes a model only when you name one or when it retries a task on a stronger model.
+- **Scoped models follow the catalog** - When a provider's models change, for example after a login is added or removed, removed models leave the `/model` scoped tab and Ctrl+P cycling, and new matches join them. `/reload` also applies an edited `enabledModels`. A scope you change in `/scoped-models` is kept as you set it.
+
+### Fixes
+
+- Opening `/scoped-models` without changing anything no longer clears the scope or its thinking levels.
+
 ## [0.11.0]
 
 Ctrl+click any part of a wrapped file path in an assistant reply to open the file, even while the reply streams. Plain clicks still select text. In terminals with hyperlink support, paths resolve relative to the session directory, and references like `src/main.ts:42:5` open at the source location when `code` is on `PATH`.
